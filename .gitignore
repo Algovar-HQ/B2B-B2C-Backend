@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+coverage/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs and OS files
+logs/
+*.log
+.DS_Store
+
+# Prisma generated artifacts (if generated locally outside tracked files)
+src/generated/

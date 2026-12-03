@@ -1,0 +1,30 @@
+import { Logger } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module';
+import { AppConfigService } from './common/config/app-config.service';
+import { setupSwagger } from './common/swagger/swagger.setup';
+
+async function bootstrap(): Promise<void> {
+  const logger = new Logger('Bootstrap');
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+  });
+
+  const config = app.get(AppConfigService);
+
+  app.setGlobalPrefix(config.apiPrefix);
+  app.enableCors({
+    origin: config.corsOrigins,
+    credentials: true,
+  });
+  app.enableShutdownHooks();
+
+  setupSwagger(app, config);
+
+  await app.listen(config.port);
+  logger.log(
+    `${config.appName} listening on http://localhost:${config.port}/${config.apiPrefix} (${config.nodeEnv})`,
+  );
+}
+
+void bootstrap();
