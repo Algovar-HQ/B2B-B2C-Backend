@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AppConfigService } from './common/config/app-config.service';
 import { setupSwagger } from './common/swagger/swagger.setup';
@@ -12,6 +14,8 @@ async function bootstrap(): Promise<void> {
 
   const config = app.get(AppConfigService);
 
+  app.use(helmet());
+  app.use(cookieParser());
   app.setGlobalPrefix(config.apiPrefix);
   app.enableCors({
     origin: config.corsOrigins,

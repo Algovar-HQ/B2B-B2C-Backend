@@ -98,10 +98,10 @@ describe('AuthService', () => {
       userAgent: 'jest',
     });
 
-    expect(response.user.id).toBe('42');
-    expect(response.tokens.access_token).toBeTruthy();
-    expect(response.tokens.refresh_token).toBeTruthy();
-    expect(response.tokens.refresh_token).not.toBe(rawRefreshToken);
+    expect(response.user?.id).toBe('42');
+    expect(response.tokens?.access_token).toBeTruthy();
+    expect(response.tokens?.refresh_token).toBeTruthy();
+    expect(response.tokens?.refresh_token).not.toBe(rawRefreshToken);
     expect(tx.userSession.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: 10n, revokedAt: null }),
@@ -144,6 +144,7 @@ describe('AuthService', () => {
           revokedReason: 'ROTATED',
           expiresAt: new Date(Date.now() + 3600_000),
         }),
+        findMany: jest.fn<() => Promise<Array<{ id: bigint }>>>().mockResolvedValue([{ id: 11n }]),
         updateMany,
       },
     } as unknown as PrismaService;

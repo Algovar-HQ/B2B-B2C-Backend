@@ -1,8 +1,10 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { type Prisma } from '@prisma/client';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { PrismaService } from '../../database/prisma.service';
+import { AuthCacheService } from '../../redis/auth-cache.service';
+import { AuditLogService } from '../audit/audit-log.service';
 import {
   type ListUsersQuery,
   type PaginatedUsersResponseDto,
@@ -10,7 +12,7 @@ import {
   type UserProfileDto,
 } from './dto/user.dto';
 
-const userWithAccessInclude = {
+export const userWithAccessInclude = {
   userRoles: {
     include: {
       role: {
@@ -49,6 +51,9 @@ export interface AuthUserRecord {
   fullName: string;
   passwordHash: string | null;
   isActive: boolean;
+  mfaEnabled: boolean;
+  failedLoginAttempts: number;
+  lockedUntil: Date | null;
   profile: UserProfileDto;
 }
 
@@ -56,7 +61,11 @@ export interface AuthUserRecord {
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly authCache?: AuthCacheService,
+    @Optional() private readonly auditLog?: AuditLogService,
+  ) {}
 
   parseUserId(rawId: string): bigint {
     if (!/^\d+$/.test(rawId)) {
@@ -91,6 +100,8 @@ export class UsersService {
       id: user.id.toString(),
       email: user.email,
       phone: user.phone,
+      email_verified_at: user.emailVerifiedAt ? user.emailVerifiedAt.toISOString() : null,
+      phone_verified_at: user.phoneVerifiedAt ? user.phoneVerifiedAt.toISOString() : null,
       full_name: user.fullName,
       avatar_url: user.avatarUrl,
       locale: user.locale,
@@ -116,14 +127,21 @@ export class UsersService {
       return null;
     }
 
-    return {
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      passwordHash: user.passwordHash,
-      isActive: user.isActive,
-      profile: this.toProfileDto(user),
-    };
+    return this.toAuthUserRecord(user);
+  }
+
+  async findAuthUserByPhone(phone: string): Promise<AuthUserRecord | null> {
+    const normalizedPhone = phone.trim().replace(/[\s()-]/g, '');
+    const user = await this.prisma.user.findUnique({
+      where: { phone: normalizedPhone },
+      include: userWithAccessInclude,
+    });
+
+    if (!user) {
+      return null;
+    }
+
+    return this.toAuthUserRecord(user);
   }
 
   async findAuthUserById(userId: bigint): Promise<AuthUserRecord | null> {
@@ -136,12 +154,19 @@ export class UsersService {
       return null;
     }
 
+    return this.toAuthUserRecord(user);
+  }
+
+  private toAuthUserRecord(user: UserWithAccess): AuthUserRecord {
     return {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
       passwordHash: user.passwordHash,
       isActive: user.isActive,
+      mfaEnabled: user.mfaEnabled,
+      failedLoginAttempts: user.failedLoginAttempts ?? 0,
+      lockedUntil: user.lockedUntil ?? null,
       profile: this.toProfileDto(user),
     };
   }
@@ -169,7 +194,7 @@ export class UsersService {
 
     const existing = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, phone: true },
     });
 
     if (!existing) {
@@ -180,11 +205,28 @@ export class UsersService {
       });
     }
 
+    const phoneChanged = input.phone !== undefined && input.phone !== existing.phone;
+
+    if (phoneChanged && input.phone) {
+      const conflict = await this.prisma.user.findUnique({
+        where: { phone: input.phone },
+        select: { id: true },
+      });
+      if (conflict && conflict.id !== userId) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'An account with this phone number already exists',
+        });
+      }
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
         ...(input.full_name !== undefined ? { fullName: input.full_name } : {}),
         ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(phoneChanged ? { phoneVerifiedAt: null } : {}),
         ...(input.avatar_url !== undefined ? { avatarUrl: input.avatar_url } : {}),
         ...(input.locale !== undefined ? { locale: input.locale } : {}),
         ...(input.marketing_opt_in !== undefined ? { marketingOptIn: input.marketing_opt_in } : {}),
@@ -192,6 +234,7 @@ export class UsersService {
       include: userWithAccessInclude,
     });
 
+    await this.authCache?.invalidateUser(rawUserId);
     this.logger.log(`Updated profile for user ${rawUserId}`);
     return this.toProfileDto(updated);
   }
@@ -232,7 +275,11 @@ export class UsersService {
     };
   }
 
-  async assignRoles(rawUserId: string, roleCodes: string[]): Promise<UserProfileDto> {
+  async assignRoles(
+    rawUserId: string,
+    roleCodes: string[],
+    scope?: 'platform' | 'organization' | 'seller' | 'customer',
+  ): Promise<UserProfileDto> {
     const userId = this.parseUserId(rawUserId);
     const uniqueCodes = Array.from(new Set(roleCodes));
 
@@ -251,16 +298,27 @@ export class UsersService {
       }
 
       const foundRoles = await tx.role.findMany({
-        where: { code: { in: uniqueCodes } },
+        where: {
+          code: { in: uniqueCodes },
+          ...(scope ? { scope } : {}),
+        },
       });
 
-      if (foundRoles.length !== uniqueCodes.length) {
-        const foundCodes = new Set(foundRoles.map((r) => r.code));
+      const foundCodes = new Set(foundRoles.map((r) => r.code));
+      if (foundCodes.size !== uniqueCodes.length) {
         const missing = uniqueCodes.filter((code) => !foundCodes.has(code));
         throw new AppException({
           statusCode: HttpStatus.BAD_REQUEST,
           code: ErrorCode.BAD_REQUEST,
           message: `Unknown role codes: ${missing.join(', ')}`,
+        });
+      }
+
+      if (foundRoles.length > uniqueCodes.length) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Ambiguous role codes across scopes; specify scope explicitly',
         });
       }
 
@@ -278,7 +336,74 @@ export class UsersService {
       });
     });
 
+    await this.authCache?.invalidateUser(rawUserId);
+    await this.auditLog?.record({
+      action: 'USER_ROLES_UPDATED',
+      entityType: 'user',
+      entityId: rawUserId,
+      newValues: { roles: uniqueCodes, scope: scope ?? null },
+    });
     this.logger.log(`Assigned roles [${uniqueCodes.join(', ')}] to user ${rawUserId}`);
+    return this.toProfileDto(updatedUser);
+  }
+
+  async updateUserStatus(rawUserId: string, isActive: boolean): Promise<UserProfileDto> {
+    const userId = this.parseUserId(rawUserId);
+
+    const { updatedUser, revokedSessionIds } = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true },
+      });
+
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'User not found',
+        });
+      }
+
+      let sessionIds: bigint[] = [];
+      if (!isActive) {
+        const activeSessions = await tx.userSession.findMany({
+          where: { userId, revokedAt: null },
+          select: { id: true },
+        });
+        sessionIds = activeSessions.map((s) => s.id);
+
+        if (sessionIds.length > 0) {
+          await tx.userSession.updateMany({
+            where: { userId, revokedAt: null },
+            data: {
+              revokedAt: new Date(),
+              revokedReason: 'USER_DEACTIVATED',
+            },
+          });
+        }
+      }
+
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { isActive },
+        include: userWithAccessInclude,
+      });
+
+      return { updatedUser: user, revokedSessionIds: sessionIds };
+    });
+
+    await this.authCache?.invalidateUser(rawUserId);
+    if (revokedSessionIds.length > 0) {
+      await this.authCache?.markSessionsRevoked(revokedSessionIds);
+    }
+    await this.auditLog?.record({
+      action: 'USER_STATUS_UPDATED',
+      entityType: 'user',
+      entityId: rawUserId,
+      newValues: { is_active: isActive },
+    });
+
+    this.logger.log(`Updated status for user ${rawUserId} -> is_active=${isActive}`);
     return this.toProfileDto(updatedUser);
   }
 }

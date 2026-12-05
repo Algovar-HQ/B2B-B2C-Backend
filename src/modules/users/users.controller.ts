@@ -23,11 +23,15 @@ import {
   type UpdateProfileInput,
   UpdateProfileDto,
   updateProfileSchema,
+  type UpdateUserStatusInput,
+  UpdateUserStatusDto,
+  updateUserStatusSchema,
   UserProfileDto,
 } from './dto/user.dto';
 import { UsersService } from './users.service';
 
-
+@ApiTags('Users')
+@ApiBearerAuth('JWT-auth')
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
@@ -95,6 +99,23 @@ export class UsersController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(assignRolesSchema)) body: AssignRolesInput,
   ): Promise<UserProfileDto> {
-    return this.usersService.assignRoles(id, body.roles);
+    return this.usersService.assignRoles(id, body.roles, body.scope);
+  }
+
+  @Patch(':id/status')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('users:write')
+  @ApiOperation({ summary: 'Activate or deactivate a user account (admin only)' })
+  @ApiBody({ type: UpdateUserStatusDto })
+  @ApiResponse({ status: 200, type: UserProfileDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  updateStatus(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateUserStatusSchema)) body: UpdateUserStatusInput,
+  ): Promise<UserProfileDto> {
+    return this.usersService.updateUserStatus(id, body.is_active);
   }
 }
