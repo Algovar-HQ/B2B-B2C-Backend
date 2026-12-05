@@ -16,24 +16,87 @@ model User {
   fullName         String    @map("full_name")
   avatarUrl        String?   @map("avatar_url")
   locale           String    @default("en")
-  mfaEnabled       Boolean   @default(false) @map("mfa_enabled")
-  mfaSecret        String?   @map("mfa_secret")
-  referralCode     String?   @unique @map("referral_code")
-  referredByUserId BigInt?   @map("referred_by_user_id")
-  marketingOptIn   Boolean   @default(false) @map("marketing_opt_in")
-  termsAcceptedAt  DateTime? @map("terms_accepted_at")
-  lastLoginAt      DateTime? @map("last_login_at")
-  isActive         Boolean   @default(true) @map("is_active")
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  mfaEnabled          Boolean   @default(false) @map("mfa_enabled")
+  mfaSecret           String?   @map("mfa_secret")
+  referralCode        String?   @unique @map("referral_code")
+  referredByUserId    BigInt?   @map("referred_by_user_id")
+  marketingOptIn      Boolean   @default(false) @map("marketing_opt_in")
+  termsAcceptedAt     DateTime? @map("terms_accepted_at")
+  lastLoginAt         DateTime? @map("last_login_at")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+  passwordChangedAt   DateTime? @map("password_changed_at")
+  isActive            Boolean   @default(true) @map("is_active")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
-  referredBy    User?          @relation("UserReferrals", fields: [referredByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  referrals     User[]         @relation("UserReferrals")
-  sessions      UserSession[]
-  platformStaff PlatformStaff?
-  userRoles     UserRole[]
+  referredBy     User?           @relation("UserReferrals", fields: [referredByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  referrals      User[]          @relation("UserReferrals")
+  sessions       UserSession[]
+  otpChallenges  OtpChallenge[]
+  mfaBackupCodes MfaBackupCode[]
+  auditLogs      AuditLog[]
+  platformStaff  PlatformStaff?
+  userRoles      UserRole[]
 
   @@map("users")
+}
+
+model OtpChallenge {
+  id          BigInt    @id @default(autoincrement())
+  userId      BigInt?   @map("user_id")
+  identifier  String
+  channel     String
+  purpose     String
+  codeHash    String    @map("code_hash")
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5) @map("max_attempts")
+  ipAddress   String?   @map("ip_address")
+  expiresAt   DateTime  @map("expires_at")
+  consumedAt  DateTime? @map("consumed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([identifier, channel, purpose, createdAt])
+  @@index([userId])
+  @@map("otp_challenges")
+}
+
+model MfaBackupCode {
+  id        BigInt    @id @default(autoincrement())
+  userId    BigInt    @map("user_id")
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId])
+  @@map("mfa_backup_codes")
+}
+
+model AuditLog {
+  id             BigInt   @id @default(autoincrement())
+  actorUserId    BigInt?  @map("actor_user_id")
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String   @map("entity_id")
+  sellerId       BigInt?  @map("seller_id")
+  organizationId BigInt?  @map("organization_id")
+  oldValues      Json?    @map("old_values")
+  newValues      Json?    @map("new_values")
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  requestId      String?  @map("request_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
 }
 
 model UserSession {

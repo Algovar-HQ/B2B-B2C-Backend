@@ -42,16 +42,26 @@ describe('PostgreSQL & Auth Integration (int)', () => {
         email: testEmail,
         password: 'IntegrationPass123!',
         full_name: 'Integration User',
+        locale: 'en',
         account_type: 'customer',
         marketing_opt_in: false,
+        terms_accepted: true,
       },
       { ipAddress: '127.0.0.1', userAgent: 'jest-integration' },
     );
+
+    if (!registered.tokens) {
+      throw new Error('Expected initial tokens on register');
+    }
 
     const rotated = await authService.refresh(registered.tokens.refresh_token, {
       ipAddress: '127.0.0.1',
       userAgent: 'jest-integration',
     });
+
+    if (!rotated.tokens) {
+      throw new Error('Expected rotated tokens on refresh');
+    }
 
     expect(rotated.tokens.refresh_token).not.toBe(registered.tokens.refresh_token);
 

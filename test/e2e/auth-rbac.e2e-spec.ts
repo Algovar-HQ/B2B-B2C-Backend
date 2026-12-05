@@ -2,24 +2,37 @@ import { jest } from '@jest/globals';
 import { type INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import * as argon2 from 'argon2';
+import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { type App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { AppConfigService } from '../../src/common/config/app-config.service';
+import { generateTotpCode } from '../../src/modules/auth/utils/totp.util';
 import { PrismaService } from '../../src/database/prisma.service';
+import { EmailService } from '../../src/modules/notifications/email.service';
+import { SmsService } from '../../src/modules/notifications/sms.service';
+import { RedisService } from '../../src/redis/redis.service';
 
 interface MockUser {
   id: bigint;
   email: string;
   phone: string | null;
+  emailVerifiedAt: Date | null;
+  phoneVerifiedAt: Date | null;
   passwordHash: string;
   fullName: string;
   avatarUrl: string | null;
   locale: string;
   mfaEnabled: boolean;
+  mfaSecret: string | null;
+  referralCode: string | null;
+  referredByUserId: bigint | null;
   marketingOptIn: boolean;
   termsAcceptedAt: Date | null;
   lastLoginAt: Date | null;
+  failedLoginAttempts: number;
+  lockedUntil: Date | null;
+  passwordChangedAt: Date | null;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -42,13 +55,34 @@ interface MockSession {
   createdAt: Date;
 }
 
+interface MockOtpChallenge {
+  id: bigint;
+  userId: bigint | null;
+  identifier: string;
+  channel: string;
+  purpose: string;
+  codeHash: string;
+  attempts: number;
+  maxAttempts: number;
+  ipAddress: string | null;
+  expiresAt: Date;
+  consumedAt: Date | null;
+  createdAt: Date;
+}
+
 function createInMemoryPrismaMock() {
   let userSeq = 1n;
   let sessionSeq = 1n;
   let roleSeq = 1n;
+  let otpSeq = 1n;
 
   const users: MockUser[] = [];
   const sessions: MockSession[] = [];
+  const otpChallenges: MockOtpChallenge[] = [];
+  const backupCodes: Array<{ id: bigint; userId: bigint; codeHash: string; usedAt: Date | null }> =
+    [];
+  const auditLogs: Array<Record<string, unknown>> = [];
+  let backupSeq = 1n;
   const roles: Array<{ id: bigint; scope: string; code: string; name: string }> = [
     { id: roleSeq++, scope: 'customer', code: 'customer', name: 'Customer' },
     { id: roleSeq++, scope: 'platform', code: 'platform_admin', name: 'Platform Admin' },
@@ -84,12 +118,17 @@ function createInMemoryPrismaMock() {
     onModuleDestroy: jest.fn(),
     user: {
       findUnique: jest.fn(
-        ({ where }: { where: { id?: bigint; email?: string; phone?: string } }) => {
+        ({
+          where,
+        }: {
+          where: { id?: bigint; email?: string; phone?: string; referralCode?: string };
+        }) => {
           const found = users.find(
             (u) =>
               (where.id !== undefined && u.id === where.id) ||
               (where.email !== undefined && u.email === where.email) ||
-              (where.phone !== undefined && u.phone === where.phone),
+              (where.phone !== undefined && u.phone === where.phone) ||
+              (where.referralCode !== undefined && u.referralCode === where.referralCode),
           );
           return Promise.resolve(found ? buildUserWithAccess(found) : null);
         },
@@ -107,14 +146,22 @@ function createInMemoryPrismaMock() {
           id: userSeq++,
           email: data.email ?? '',
           phone: data.phone ?? null,
+          emailVerifiedAt: data.emailVerifiedAt ?? null,
+          phoneVerifiedAt: data.phoneVerifiedAt ?? null,
           passwordHash: data.passwordHash ?? '',
           fullName: data.fullName ?? '',
           avatarUrl: null,
-          locale: 'en',
+          locale: data.locale ?? 'en',
           mfaEnabled: false,
+          mfaSecret: null,
+          referralCode: data.referralCode ?? null,
+          referredByUserId: data.referredByUserId ?? null,
           marketingOptIn: data.marketingOptIn ?? false,
           termsAcceptedAt: data.termsAcceptedAt ?? now,
           lastLoginAt: data.lastLoginAt ?? now,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          passwordChangedAt: null,
           isActive: true,
           createdAt: now,
           updatedAt: now,
@@ -195,13 +242,43 @@ function createInMemoryPrismaMock() {
         Object.assign(s, data);
         return Promise.resolve(s);
       }),
+      findMany: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            userId?: bigint;
+            id?: { not: bigint };
+            tokenFamily?: string;
+            refreshTokenHash?: string;
+            revokedAt?: null;
+          };
+        }) =>
+          Promise.resolve(
+            sessions.filter((s) => {
+              if (where.userId !== undefined && s.userId !== where.userId) return false;
+              if (where.id?.not !== undefined && s.id === where.id.not) return false;
+              if (where.tokenFamily !== undefined && s.tokenFamily !== where.tokenFamily) {
+                return false;
+              }
+              if (
+                where.refreshTokenHash !== undefined &&
+                s.refreshTokenHash !== where.refreshTokenHash
+              ) {
+                return false;
+              }
+              if (where.revokedAt === null && s.revokedAt !== null) return false;
+              return true;
+            }),
+          ),
+      ),
       updateMany: jest.fn(
         ({
           where,
           data,
         }: {
           where: {
-            id?: bigint;
+            id?: bigint | { not: bigint };
             userId?: bigint;
             tokenFamily?: string;
             refreshTokenHash?: string;
@@ -211,7 +288,10 @@ function createInMemoryPrismaMock() {
         }) => {
           let count = 0;
           for (const s of sessions) {
-            if (where.id !== undefined && s.id !== where.id) continue;
+            if (typeof where.id === 'bigint' && s.id !== where.id) continue;
+            if (typeof where.id === 'object' && where.id !== null && s.id === where.id.not) {
+              continue;
+            }
             if (where.userId !== undefined && s.userId !== where.userId) continue;
             if (where.tokenFamily !== undefined && s.tokenFamily !== where.tokenFamily) continue;
             if (
@@ -227,9 +307,142 @@ function createInMemoryPrismaMock() {
           return Promise.resolve({ count });
         },
       ),
-      findMany: jest.fn(({ where }: { where: { userId: bigint; revokedAt: null } }) =>
-        Promise.resolve(sessions.filter((s) => s.userId === where.userId && s.revokedAt === null)),
+    },
+    otpChallenge: {
+      findFirst: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            identifier: string;
+            channel: string;
+            purpose: string;
+            consumedAt?: null;
+            expiresAt?: { gt: Date };
+          };
+        }) => {
+          const matches = otpChallenges
+            .filter((c) => {
+              if (c.identifier !== where.identifier) return false;
+              if (c.channel !== where.channel) return false;
+              if (c.purpose !== where.purpose) return false;
+              if (where.consumedAt === null && c.consumedAt !== null) return false;
+              if (where.expiresAt?.gt && c.expiresAt <= where.expiresAt.gt) return false;
+              return true;
+            })
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          return Promise.resolve(matches[0] ?? null);
+        },
       ),
+      create: jest.fn(({ data }: { data: Partial<MockOtpChallenge> }) => {
+        const created: MockOtpChallenge = {
+          id: otpSeq++,
+          userId: data.userId ?? null,
+          identifier: data.identifier!,
+          channel: data.channel!,
+          purpose: data.purpose!,
+          codeHash: data.codeHash!,
+          attempts: 0,
+          maxAttempts: data.maxAttempts ?? 5,
+          ipAddress: data.ipAddress ?? null,
+          expiresAt: data.expiresAt!,
+          consumedAt: null,
+          createdAt: new Date(),
+        };
+        otpChallenges.push(created);
+        return Promise.resolve(created);
+      }),
+      update: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { id: bigint };
+          data: { attempts?: { increment: number }; consumedAt?: Date };
+        }) => {
+          const found = otpChallenges.find((c) => c.id === where.id);
+          if (!found) return Promise.reject(new Error('OTP challenge not found'));
+          if (data.attempts?.increment) {
+            found.attempts += data.attempts.increment;
+          }
+          if (data.consumedAt) {
+            found.consumedAt = data.consumedAt;
+          }
+          return Promise.resolve(found);
+        },
+      ),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: {
+            id?: bigint;
+            identifier?: string;
+            channel?: string;
+            purpose?: string;
+            consumedAt?: null;
+          };
+          data: Partial<MockOtpChallenge>;
+        }) => {
+          let count = 0;
+          for (const c of otpChallenges) {
+            if (where.id !== undefined && c.id !== where.id) continue;
+            if (where.identifier !== undefined && c.identifier !== where.identifier) continue;
+            if (where.channel !== undefined && c.channel !== where.channel) continue;
+            if (where.purpose !== undefined && c.purpose !== where.purpose) continue;
+            if (where.consumedAt === null && c.consumedAt !== null) continue;
+            Object.assign(c, data);
+            count++;
+          }
+          return Promise.resolve({ count });
+        },
+      ),
+    },
+    mfaBackupCode: {
+      deleteMany: jest.fn(({ where }: { where: { userId: bigint } }) => {
+        for (let i = backupCodes.length - 1; i >= 0; i--) {
+          if (backupCodes[i].userId === where.userId) {
+            backupCodes.splice(i, 1);
+          }
+        }
+        return Promise.resolve({ count: 0 });
+      }),
+      createMany: jest.fn(({ data }: { data: Array<{ userId: bigint; codeHash: string }> }) => {
+        for (const item of data) {
+          backupCodes.push({
+            id: backupSeq++,
+            userId: item.userId,
+            codeHash: item.codeHash,
+            usedAt: null,
+          });
+        }
+        return Promise.resolve({ count: data.length });
+      }),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { userId: bigint; codeHash: string; usedAt: null };
+          data: { usedAt: Date };
+        }) => {
+          let count = 0;
+          for (const item of backupCodes) {
+            if (item.userId === where.userId && item.codeHash === where.codeHash && !item.usedAt) {
+              item.usedAt = data.usedAt;
+              count++;
+            }
+          }
+          return Promise.resolve({ count });
+        },
+      ),
+    },
+    auditLog: {
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        auditLogs.push(data);
+        return Promise.resolve(data);
+      }),
     },
     $transaction: jest.fn((arg: unknown) => {
       if (typeof arg === 'function') {
@@ -246,14 +459,22 @@ function createInMemoryPrismaMock() {
         id: userSeq++,
         email: 'admin@example.com',
         phone: null,
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: null,
         passwordHash,
         fullName: 'Platform Admin',
         avatarUrl: null,
         locale: 'en',
         mfaEnabled: false,
+        mfaSecret: null,
+        referralCode: 'USR-ADMIN01',
+        referredByUserId: null,
         marketingOptIn: false,
         termsAcceptedAt: new Date(),
         lastLoginAt: null,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        passwordChangedAt: null,
         isActive: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -268,9 +489,64 @@ function createInMemoryPrismaMock() {
   return client;
 }
 
+function createInMemoryRedisMock() {
+  const store = new Map<string, string>();
+  const counters = new Map<string, { count: number; expiresAt: number }>();
+  return {
+    onModuleInit: jest.fn(),
+    onModuleDestroy: jest.fn(),
+    isAvailable: () => true,
+    checkConnection: jest.fn(() => Promise.resolve({ status: 'up' as const, latencyMs: 1 })),
+    getJson: jest.fn(<T>(key: string) => {
+      const raw = store.get(key);
+      return Promise.resolve(raw ? (JSON.parse(raw) as T) : null);
+    }),
+    setJson: jest.fn((key: string, value: unknown) => {
+      store.set(key, JSON.stringify(value));
+      return Promise.resolve();
+    }),
+    del: jest.fn((...keys: string[]) => {
+      for (const k of keys) store.delete(k);
+      return Promise.resolve();
+    }),
+    incrWithTtl: jest.fn((key: string, windowSeconds: number) => {
+      const now = Date.now();
+      const existing = counters.get(key);
+      if (!existing || existing.expiresAt <= now) {
+        counters.set(key, { count: 1, expiresAt: now + windowSeconds * 1000 });
+        return Promise.resolve({ count: 1, ttlSeconds: windowSeconds });
+      }
+      existing.count += 1;
+      return Promise.resolve({
+        count: existing.count,
+        ttlSeconds: Math.max(1, Math.ceil((existing.expiresAt - now) / 1000)),
+      });
+    }),
+  };
+}
+
 describe('Auth, Token Rotation & RBAC (e2e)', () => {
   let app: INestApplication<App> | undefined;
   const prismaMock = createInMemoryPrismaMock();
+  const redisMock = createInMemoryRedisMock();
+  const dispatchedEmailOtps = new Map<string, string>();
+  const dispatchedSmsOtps = new Map<string, string>();
+
+  const emailMock = {
+    isConfigured: () => true,
+    sendMail: jest.fn(() => Promise.resolve()),
+    sendOtpEmail: jest.fn((to: string, code: string) => {
+      dispatchedEmailOtps.set(to, code);
+      return Promise.resolve();
+    }),
+  };
+
+  const smsMock = {
+    sendOtpSms: jest.fn((phone: string, code: string) => {
+      dispatchedSmsOtps.set(phone, code);
+      return Promise.resolve();
+    }),
+  };
 
   beforeAll(async () => {
     await prismaMock.seedAdmin();
@@ -280,9 +556,16 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(prismaMock)
+      .overrideProvider(RedisService)
+      .useValue(redisMock)
+      .overrideProvider(EmailService)
+      .useValue(emailMock)
+      .overrideProvider(SmsService)
+      .useValue(smsMock)
       .compile();
 
     app = moduleFixture.createNestApplication();
+    app.use(cookieParser());
     const config = app.get(AppConfigService);
     app.setGlobalPrefix(config.apiPrefix);
     await app.init();
@@ -317,7 +600,7 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
     );
   });
 
-  it('handles register -> me -> refresh rotation -> reuse detection -> logout', async () => {
+  it('handles register -> HttpOnly cookie refresh -> reuse detection -> logout session invalidation', async () => {
     const registerRes = await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
@@ -326,6 +609,14 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
         full_name: 'Customer One',
       })
       .expect(201);
+
+    const setCookieHeader = registerRes.headers['set-cookie'];
+    expect(Array.isArray(setCookieHeader)).toBe(true);
+    const refreshCookie = (setCookieHeader as unknown as string[]).find((c) =>
+      c.startsWith('refresh_token='),
+    );
+    expect(refreshCookie).toBeDefined();
+    expect(refreshCookie).toContain('HttpOnly');
 
     const firstAccess = registerRes.body.tokens.access_token as string;
     const firstRefresh = registerRes.body.tokens.refresh_token as string;
@@ -343,23 +634,59 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
       .set('Authorization', `Bearer ${firstAccess}`)
       .expect(403);
 
+    // Refresh using HttpOnly cookie (empty JSON body)
     const refreshRes = await request(app!.getHttpServer())
       .post('/api/v1/auth/refresh')
-      .send({ refresh_token: firstRefresh })
+      .set('Cookie', [refreshCookie!.split(';')[0]])
+      .send({})
       .expect(200);
 
+    const secondAccess = refreshRes.body.tokens.access_token as string;
     const secondRefresh = refreshRes.body.tokens.refresh_token as string;
     expect(secondRefresh).not.toBe(firstRefresh);
 
+    // Replaying firstRefresh triggers TOKEN_REUSE_DETECTED and clears cookie
     const replayRes = await request(app!.getHttpServer())
       .post('/api/v1/auth/refresh')
       .send({ refresh_token: firstRefresh })
       .expect(401);
     expect(replayRes.body.error.code).toBe('TOKEN_REUSE_DETECTED');
 
+    // Second access token is immediately rejected because session family was revoked in Redis
+    await request(app!.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${secondAccess}`)
+      .expect(401);
+
     await request(app!.getHttpServer())
       .post('/api/v1/auth/refresh')
       .send({ refresh_token: secondRefresh })
+      .expect(401);
+  });
+
+  it('immediately invalidates access token on logout and admin deactivation', async () => {
+    const loginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'customer@example.com', password: 'CustomerPass123!' })
+      .expect(200);
+
+    const access = loginRes.body.tokens.access_token as string;
+
+    await request(app!.getHttpServer())
+      .get('/api/v1/auth/sessions')
+      .set('Authorization', `Bearer ${access}`)
+      .expect(200);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/logout')
+      .set('Authorization', `Bearer ${access}`)
+      .send({})
+      .expect(200);
+
+    // Access token from logged-out session must be rejected immediately
+    await request(app!.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${access}`)
       .expect(401);
   });
 
@@ -379,5 +706,183 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
     expect(listRes.body.items.length).toBeGreaterThanOrEqual(2);
     expect(listRes.body.meta.total).toBeGreaterThanOrEqual(2);
     expect(listRes.body.meta.total_pages).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports phone OTP registration & login, email verification via Google SMTP, and password reset', async () => {
+    const phone = '+8801712345678';
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/otp/request')
+      .send({ channel: 'phone', purpose: 'register', identifier: phone })
+      .expect(200);
+
+    const regCode = dispatchedSmsOtps.get(phone);
+    expect(regCode).toMatch(/^\d{6}$/);
+
+    const otpRegRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/otp/verify')
+      .send({
+        channel: 'phone',
+        purpose: 'register',
+        identifier: phone,
+        code: regCode,
+        full_name: 'Mobile Buyer',
+        account_type: 'b2b_buyer',
+      })
+      .expect(200);
+
+    expect(otpRegRes.body.user.phone).toBe(phone);
+    expect(otpRegRes.body.user.phone_verified_at).toBeTruthy();
+    expect(otpRegRes.body.user.roles).toContain('b2b_buyer');
+
+    // Clear cooldown in mock redis so login OTP can be requested immediately
+    await redisMock.del(`otp:cooldown:phone:login:${phone}`);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/otp/request')
+      .send({ channel: 'phone', purpose: 'login', identifier: phone })
+      .expect(200);
+
+    const loginCode = dispatchedSmsOtps.get(phone);
+    expect(loginCode).toMatch(/^\d{6}$/);
+
+    const otpLoginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/otp/verify')
+      .send({
+        channel: 'phone',
+        purpose: 'login',
+        identifier: phone,
+        code: loginCode,
+      })
+      .expect(200);
+
+    expect(otpLoginRes.body.tokens.access_token).toBeTruthy();
+
+    // Email verification + password reset for email-registered account
+    const loginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'customer@example.com', password: 'CustomerPass123!' })
+      .expect(200);
+
+    const customerAccess = loginRes.body.tokens.access_token as string;
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/verify-email/request')
+      .set('Authorization', `Bearer ${customerAccess}`)
+      .expect(200);
+
+    const emailCode = dispatchedEmailOtps.get('customer@example.com');
+    expect(emailCode).toMatch(/^\d{6}$/);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/verify-email/confirm')
+      .set('Authorization', `Bearer ${customerAccess}`)
+      .send({ code: emailCode })
+      .expect(200);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/password/forgot')
+      .send({ email: 'customer@example.com' })
+      .expect(200);
+
+    const resetCode = dispatchedEmailOtps.get('customer@example.com');
+    expect(resetCode).toMatch(/^\d{6}$/);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/password/reset')
+      .send({
+        email: 'customer@example.com',
+        code: resetCode,
+        new_password: 'NewCustomerPass123!',
+      })
+      .expect(200);
+
+    // Old access token must be rejected after password reset
+    await request(app!.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${customerAccess}`)
+      .expect(401);
+
+    // New password works
+    const newLoginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'customer@example.com', password: 'NewCustomerPass123!' })
+      .expect(200);
+
+    const activeAccess = newLoginRes.body.tokens.access_token as string;
+
+    // MFA setup -> enable -> 2-step login challenge -> verify -> disable
+    const setupRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/setup')
+      .set('Authorization', `Bearer ${activeAccess}`)
+      .expect(200);
+
+    const totpSecret = setupRes.body.secret as string;
+    expect(totpSecret).toBeTruthy();
+
+    const enableCode = generateTotpCode(totpSecret);
+    const enableRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/enable')
+      .set('Authorization', `Bearer ${activeAccess}`)
+      .send({ code: enableCode })
+      .expect(200);
+
+    expect(enableRes.body.backup_codes).toHaveLength(8);
+
+    // Login now returns mfa_required=true with mfa_token instead of full tokens
+    const challengeRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'customer@example.com', password: 'NewCustomerPass123!' })
+      .expect(200);
+
+    expect(challengeRes.body.mfa_required).toBe(true);
+    expect(challengeRes.body.mfa_token).toBeTruthy();
+    expect(challengeRes.body.tokens).toBeNull();
+
+    const mfaVerifyRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/verify')
+      .send({
+        mfa_token: challengeRes.body.mfa_token,
+        code: enableRes.body.backup_codes[0],
+      })
+      .expect(200);
+
+    expect(mfaVerifyRes.body.tokens.access_token).toBeTruthy();
+    const mfaAccess = mfaVerifyRes.body.tokens.access_token as string;
+
+    // Disable MFA using a fresh backup code + password
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/disable')
+      .set('Authorization', `Bearer ${mfaAccess}`)
+      .send({
+        password: 'NewCustomerPass123!',
+        code: enableRes.body.backup_codes[1],
+      })
+      .expect(200);
+  });
+
+  it('locks account after max failed login attempts (429 TOO_MANY_REQUESTS)', async () => {
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'lockout@example.com',
+        password: 'LockoutPass123!',
+        full_name: 'Lockout User',
+      })
+      .expect(201);
+
+    for (let i = 0; i < 5; i++) {
+      await request(app!.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email: 'lockout@example.com', password: 'WrongPassword1!' })
+        .expect(401);
+    }
+
+    const lockedRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'lockout@example.com', password: 'LockoutPass123!' })
+      .expect(429);
+
+    expect(lockedRes.body.error.code).toBe('TOO_MANY_REQUESTS');
   });
 });

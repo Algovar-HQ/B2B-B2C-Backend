@@ -42,6 +42,7 @@ export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
 
 export const assignRolesSchema = z.object({
   roles: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
+  scope: z.enum(['platform', 'organization', 'seller', 'customer']).optional(),
 });
 
 export type AssignRolesInput = z.infer<typeof assignRolesSchema>;
@@ -49,6 +50,23 @@ export type AssignRolesInput = z.infer<typeof assignRolesSchema>;
 export class AssignRolesDto {
   @ApiProperty({ example: ['customer', 'b2b_buyer'], type: [String] })
   roles!: string[];
+
+  @ApiPropertyOptional({
+    example: 'platform',
+    enum: ['platform', 'organization', 'seller', 'customer'],
+  })
+  scope?: 'platform' | 'organization' | 'seller' | 'customer';
+}
+
+export const updateUserStatusSchema = z.object({
+  is_active: z.boolean(),
+});
+
+export type UpdateUserStatusInput = z.infer<typeof updateUserStatusSchema>;
+
+export class UpdateUserStatusDto {
+  @ApiProperty({ example: false })
+  is_active!: boolean;
 }
 
 export class UserProfileDto {
@@ -60,6 +78,12 @@ export class UserProfileDto {
 
   @ApiPropertyOptional({ example: '+8801712345678', nullable: true })
   phone!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  email_verified_at!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  phone_verified_at!: string | null;
 
   @ApiProperty({ example: 'Ayesha Rahman' })
   full_name!: string;
