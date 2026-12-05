@@ -7,11 +7,21 @@ export const registerSchema = z.object({
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters long')
-    .max(128, 'Password must be at most 128 characters long'),
+    .max(128, 'Password must be at most 128 characters long')
+    .regex(
+      /^(?=.*[A-Za-z])(?=.*\d).+$/,
+      'Password must contain at least one letter and one number',
+    ),
   full_name: z.string().trim().min(2).max(120),
   phone: z.string().trim().min(6).max(30).optional(),
+  locale: z.enum(['en', 'bn']).default('en'),
   account_type: z.enum(['customer', 'b2b_buyer']).default('customer'),
   marketing_opt_in: z.boolean().default(false),
+  terms_accepted: z
+    .boolean()
+    .default(true)
+    .refine((value) => value === true, 'Terms of service must be accepted'),
+  referral_code: z.string().trim().min(4).max(32).optional(),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
@@ -29,11 +39,20 @@ export class RegisterDto {
   @ApiPropertyOptional({ example: '+8801712345678' })
   phone?: string;
 
+  @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'] })
+  locale?: 'en' | 'bn';
+
   @ApiPropertyOptional({ example: 'customer', enum: ['customer', 'b2b_buyer'] })
   account_type?: 'customer' | 'b2b_buyer';
 
   @ApiPropertyOptional({ example: false })
   marketing_opt_in?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  terms_accepted?: boolean;
+
+  @ApiPropertyOptional({ example: 'USR-AB12CD34' })
+  referral_code?: string;
 }
 
 export const loginSchema = z.object({
@@ -51,15 +70,20 @@ export class LoginDto {
   password!: string;
 }
 
-export const refreshTokenSchema = z.object({
-  refresh_token: z.string().trim().min(1, 'refresh_token is required'),
-});
+export const refreshTokenSchema = z
+  .object({
+    refresh_token: z.string().trim().min(1).optional(),
+  })
+  .default({});
 
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
 
 export class RefreshTokenDto {
-  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
-  refresh_token!: string;
+  @ApiPropertyOptional({
+    example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+    description: 'Optional when sent via HttpOnly refresh_token cookie',
+  })
+  refresh_token?: string;
 }
 
 export const logoutSchema = z
@@ -90,11 +114,17 @@ export class AuthTokensDto {
 }
 
 export class AuthResponseDto {
-  @ApiProperty({ type: UserProfileDto })
-  user!: UserProfileDto;
+  @ApiPropertyOptional({ type: UserProfileDto, nullable: true })
+  user!: UserProfileDto | null;
 
-  @ApiProperty({ type: AuthTokensDto })
-  tokens!: AuthTokensDto;
+  @ApiPropertyOptional({ type: AuthTokensDto, nullable: true })
+  tokens!: AuthTokensDto | null;
+
+  @ApiPropertyOptional({ example: false })
+  mfa_required?: boolean;
+
+  @ApiPropertyOptional({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  mfa_token?: string;
 }
 
 export class SessionSummaryDto {

@@ -58,6 +58,72 @@ export const envSchema = z
     JWT_REFRESH_EXPIRES_IN: z.string().trim().min(2).default('7d'),
     JWT_ISSUER: z.string().trim().min(1).default('b2b-b2c-backend'),
     JWT_AUDIENCE: z.string().trim().min(1).default('b2b-b2c-clients'),
+
+    REDIS_URL: z
+      .string()
+      .trim()
+      .default('redis://localhost:6379')
+      .refine(
+        (url) => url.startsWith('redis://') || url.startsWith('rediss://'),
+        'REDIS_URL must be a valid Redis connection string (redis:// or rediss://)',
+      ),
+    REDIS_KEY_PREFIX: z.string().trim().min(1).default('b2b_b2c:'),
+
+    COOKIE_REFRESH_NAME: z.string().trim().min(1).default('refresh_token'),
+    COOKIE_SECURE: booleanStringSchema.optional(),
+    COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+    COOKIE_DOMAIN: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    COOKIE_PATH: z.string().trim().min(1).optional(),
+
+    SMTP_HOST: z.string().trim().min(1).default('smtp.gmail.com'),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    SMTP_SECURE: booleanStringSchema.optional(),
+    SMTP_USER: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    SMTP_PASS: z
+      .string()
+      .optional()
+      .transform((val) => (val && val.trim().length > 0 ? val.trim() : undefined)),
+    SMTP_FROM: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+
+    SMS_PROVIDER: z.enum(['log', 'webhook']).default('log'),
+    SMS_WEBHOOK_URL: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    SMS_WEBHOOK_TOKEN: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+
+    OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
+    OTP_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
+    OTP_MAX_ATTEMPTS: z.coerce.number().int().min(3).max(10).default(5),
+    OTP_HMAC_SECRET: z
+      .string()
+      .optional()
+      .transform((val) => (val && val.trim().length > 0 ? val.trim() : undefined)),
+
+    MFA_ENCRYPTION_KEY: z
+      .string()
+      .optional()
+      .transform((val) => (val && val.trim().length > 0 ? val.trim() : undefined)),
+    AUTH_MAX_FAILED_LOGIN_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
+    AUTH_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+    RATE_LIMIT_ENABLED: booleanStringSchema.default(true),
   })
   .superRefine((env, ctx) => {
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
@@ -67,10 +133,49 @@ export const envSchema = z
         message: 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET',
       });
     }
+
+    const cookieSecure = env.COOKIE_SECURE ?? env.NODE_ENV === 'production';
+    if (env.COOKIE_SAME_SITE === 'none' && !cookieSecure) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SECURE'],
+        message: 'COOKIE_SECURE must be true when COOKIE_SAME_SITE is "none"',
+      });
+    }
+
+    if (env.OTP_HMAC_SECRET && env.OTP_HMAC_SECRET.length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['OTP_HMAC_SECRET'],
+        message: 'OTP_HMAC_SECRET must be at least 32 characters long',
+      });
+    }
+
+    if (env.MFA_ENCRYPTION_KEY && env.MFA_ENCRYPTION_KEY.length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MFA_ENCRYPTION_KEY'],
+        message: 'MFA_ENCRYPTION_KEY must be at least 32 characters long',
+      });
+    }
+
+    if (env.SMS_PROVIDER === 'webhook' && !env.SMS_WEBHOOK_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_WEBHOOK_URL'],
+        message: 'SMS_WEBHOOK_URL is required when SMS_PROVIDER is "webhook"',
+      });
+    }
   })
   .transform((env) => ({
     ...env,
     SWAGGER_ENABLED: env.SWAGGER_ENABLED ?? env.NODE_ENV !== 'production',
+    COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
+    COOKIE_PATH: env.COOKIE_PATH ?? `/${env.API_PREFIX}/auth`,
+    SMTP_SECURE: env.SMTP_SECURE ?? env.SMTP_PORT === 465,
+    SMTP_FROM: env.SMTP_FROM ?? env.SMTP_USER ?? 'no-reply@b2b-b2c.local',
+    OTP_HMAC_SECRET: env.OTP_HMAC_SECRET ?? env.JWT_ACCESS_SECRET,
+    MFA_ENCRYPTION_KEY: env.MFA_ENCRYPTION_KEY ?? `${env.JWT_ACCESS_SECRET}:mfa`,
   }));
 
 export type EnvConfig = z.output<typeof envSchema>;

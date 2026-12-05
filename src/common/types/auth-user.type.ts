@@ -23,3 +23,9 @@ export interface JwtRefreshPayload {
   jti: string;
   type: 'refresh';
 }
+
+export interface JwtMfaChallengePayload {
+  sub: string;
+  jti: string;
+  type: 'mfa_challenge';
+}

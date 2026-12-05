@@ -69,4 +69,100 @@ export class AppConfigService {
   get jwtAudience(): string {
     return this.configService.get('JWT_AUDIENCE', { infer: true });
   }
+
+  get redisUrl(): string {
+    return this.configService.get('REDIS_URL', { infer: true });
+  }
+
+  get redisKeyPrefix(): string {
+    return this.configService.get('REDIS_KEY_PREFIX', { infer: true });
+  }
+
+  get cookieRefreshName(): string {
+    return this.configService.get('COOKIE_REFRESH_NAME', { infer: true });
+  }
+
+  get cookieSecure(): boolean {
+    return this.configService.get('COOKIE_SECURE', { infer: true });
+  }
+
+  get cookieSameSite(): EnvConfig['COOKIE_SAME_SITE'] {
+    return this.configService.get('COOKIE_SAME_SITE', { infer: true });
+  }
+
+  get cookieDomain(): string | undefined {
+    return this.configService.get('COOKIE_DOMAIN', { infer: true });
+  }
+
+  get cookiePath(): string {
+    return this.configService.get('COOKIE_PATH', { infer: true });
+  }
+
+  get smtpHost(): string {
+    return this.configService.get('SMTP_HOST', { infer: true });
+  }
+
+  get smtpPort(): number {
+    return this.configService.get('SMTP_PORT', { infer: true });
+  }
+
+  get smtpSecure(): boolean {
+    return this.configService.get('SMTP_SECURE', { infer: true });
+  }
+
+  get smtpUser(): string | undefined {
+    return this.configService.get('SMTP_USER', { infer: true });
+  }
+
+  get smtpPass(): string | undefined {
+    return this.configService.get('SMTP_PASS', { infer: true });
+  }
+
+  get smtpFrom(): string {
+    return this.configService.get('SMTP_FROM', { infer: true });
+  }
+
+  get smsProvider(): EnvConfig['SMS_PROVIDER'] {
+    return this.configService.get('SMS_PROVIDER', { infer: true });
+  }
+
+  get smsWebhookUrl(): string | undefined {
+    return this.configService.get('SMS_WEBHOOK_URL', { infer: true });
+  }
+
+  get smsWebhookToken(): string | undefined {
+    return this.configService.get('SMS_WEBHOOK_TOKEN', { infer: true });
+  }
+
+  get otpTtlSeconds(): number {
+    return this.configService.get('OTP_TTL_SECONDS', { infer: true });
+  }
+
+  get otpCooldownSeconds(): number {
+    return this.configService.get('OTP_COOLDOWN_SECONDS', { infer: true });
+  }
+
+  get otpMaxAttempts(): number {
+    return this.configService.get('OTP_MAX_ATTEMPTS', { infer: true });
+  }
+
+  get otpHmacSecret(): string {
+    return this.configService.get('OTP_HMAC_SECRET', { infer: true });
+  }
+
+  get mfaEncryptionKey(): string {
+    return this.configService.get('MFA_ENCRYPTION_KEY', { infer: true });
+  }
+
+  get authMaxFailedLoginAttempts(): number {
+    return this.configService.get('AUTH_MAX_FAILED_LOGIN_ATTEMPTS', { infer: true });
+  }
+
+  get authLockoutMinutes(): number {
+    return this.configService.get('AUTH_LOCKOUT_MINUTES', { infer: true });
+  }
+
+  get rateLimitEnabled(): boolean {
+    return this.configService.get('RATE_LIMIT_ENABLED', { infer: true });
+  }
 }

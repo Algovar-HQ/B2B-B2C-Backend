@@ -18,6 +18,10 @@ describe('validateEnv', () => {
     expect(parsed.SWAGGER_ENABLED).toBe(true);
     expect(parsed.JWT_ACCESS_EXPIRES_IN).toBe('15m');
     expect(parsed.JWT_REFRESH_EXPIRES_IN).toBe('7d');
+    expect(parsed.REDIS_URL).toBe('redis://localhost:6379');
+    expect(parsed.COOKIE_REFRESH_NAME).toBe('refresh_token');
+    expect(parsed.COOKIE_SAME_SITE).toBe('lax');
+    expect(parsed.COOKIE_PATH).toBe('/api/v1/auth');
   });
 
   it('disables Swagger by default in production unless explicitly enabled', () => {
