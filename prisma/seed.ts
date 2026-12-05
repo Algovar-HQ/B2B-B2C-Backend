@@ -19,6 +19,14 @@ async function main(): Promise<void> {
       { code: 'users:write', description: 'Manage user accounts and role assignments' },
       { code: 'roles:read', description: 'Read roles and permissions' },
       { code: 'roles:write', description: 'Manage roles and permissions' },
+      { code: 'org:read', description: 'Read organization details and members' },
+      { code: 'org:write', description: 'Manage organization profile and verification' },
+      { code: 'org_branches:write', description: 'Create and update organization branches' },
+      { code: 'org_members:write', description: 'Manage organization member roles and limits' },
+      { code: 'org_invitations:write', description: 'Send and revoke organization invitations' },
+      { code: 'po:create', description: 'Create B2B purchase orders' },
+      { code: 'po:approve', description: 'Approve B2B purchase orders' },
+      { code: 'rfq:create', description: 'Create B2B requests for quotation' },
     ];
 
     for (const perm of permissions) {
@@ -36,7 +44,7 @@ async function main(): Promise<void> {
         name: 'Super Admin',
         description: 'Full platform administration access',
         isSystem: true,
-        permissions: ['users:read', 'users:write', 'roles:read', 'roles:write'],
+        permissions: ['users:read', 'users:write', 'roles:read', 'roles:write', 'org:read', 'org:write'],
       },
       {
         scope: 'platform',
@@ -44,7 +52,7 @@ async function main(): Promise<void> {
         name: 'Platform Admin',
         description: 'Platform operations and user management',
         isSystem: true,
-        permissions: ['users:read', 'users:write', 'roles:read'],
+        permissions: ['users:read', 'users:write', 'roles:read', 'org:read', 'org:write'],
       },
       {
         scope: 'customer',
@@ -56,11 +64,36 @@ async function main(): Promise<void> {
       },
       {
         scope: 'organization',
+        code: 'org_admin',
+        name: 'Organization Admin',
+        description: 'B2B organization owner and administrator',
+        isSystem: true,
+        permissions: [
+          'org:read',
+          'org:write',
+          'org_branches:write',
+          'org_members:write',
+          'org_invitations:write',
+          'po:create',
+          'po:approve',
+          'rfq:create',
+        ],
+      },
+      {
+        scope: 'organization',
+        code: 'b2b_approver',
+        name: 'B2B Approver',
+        description: 'B2B organization purchase order approver',
+        isSystem: true,
+        permissions: ['org:read', 'po:create', 'po:approve', 'rfq:create'],
+      },
+      {
+        scope: 'organization',
         code: 'b2b_buyer',
         name: 'B2B Buyer',
         description: 'Default B2B organization buyer role',
         isSystem: true,
-        permissions: [],
+        permissions: ['org:read', 'po:create', 'rfq:create'],
       },
     ];
 

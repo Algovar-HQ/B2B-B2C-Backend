@@ -84,6 +84,30 @@ export class EmailService {
     await this.sendMail({ to, subject, text, html });
   }
 
+  async sendOrganizationInvitationEmail(
+    to: string,
+    organizationName: string,
+    token: string,
+    expiresInHours: number,
+  ): Promise<void> {
+    const appName = this.config.appName;
+    const subject = `${appName}: Invitation to join ${organizationName}`;
+    const text = `You have been invited to join ${organizationName} on ${appName}. Use invitation token ${token} to accept within ${expiresInHours} hour(s).`;
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #111827;">
+        <h2 style="margin-bottom: 8px;">${this.escapeHtml(appName)}</h2>
+        <p>You have been invited to join <strong>${this.escapeHtml(organizationName)}</strong>.</p>
+        <p>Use the invitation token below to accept the invitation:</p>
+        <div style="font-size: 16px; font-weight: bold; padding: 12px 16px; background: #f3f4f6; border-radius: 8px; word-break: break-all; margin: 12px 0;">
+          ${this.escapeHtml(token)}
+        </div>
+        <p style="color: #4b5563; font-size: 14px;">This invitation expires in ${expiresInHours} hour(s).</p>
+      </div>
+    `.trim();
+
+    await this.sendMail({ to, subject, text, html });
+  }
+
   private escapeHtml(value: string): string {
     return value
       .replaceAll('&', '&amp;')
