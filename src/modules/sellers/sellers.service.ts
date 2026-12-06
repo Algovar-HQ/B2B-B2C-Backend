@@ -6,11 +6,17 @@ import {
   type SellerPolicy,
   type SellerVerification,
 } from '@prisma/client';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { type RequestClientContext } from '../../common/http/request-context.util';
+import {
+  findUserByInviteTarget,
+  hashInvitationToken,
+  parseNumericId,
+  throwIfExistingInviteUser,
+} from '../../common/utils/invitation.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
 import { AuthService } from '../auth/auth.service';
@@ -85,14 +91,7 @@ export class SellersService {
   ) {}
 
   parseId(rawId: string, label = 'ID'): bigint {
-    if (!/^\d+$/.test(rawId)) {
-      throw new AppException({
-        statusCode: HttpStatus.BAD_REQUEST,
-        code: ErrorCode.BAD_REQUEST,
-        message: `Invalid ${label} format`,
-      });
-    }
-    return BigInt(rawId);
+    return parseNumericId(rawId, label);
   }
 
   async createSeller(rawUserId: string, input: CreateSellerInput): Promise<SellerDto> {
@@ -612,27 +611,12 @@ export class SellersService {
         });
       }
 
-      const existingConflict = await this.findUserByInviteTarget(
+      const existingConflict = await findUserByInviteTarget(
         tx,
         input.email ?? null,
         input.phone ?? null,
       );
-      if (existingConflict === 'email') {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message:
-            'A user with this email already exists. Seller staff invitations can only be sent to new accounts.',
-        });
-      }
-      if (existingConflict === 'phone') {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message:
-            'A user with this phone number already exists. Seller staff invitations can only be sent to new accounts.',
-        });
-      }
+      throwIfExistingInviteUser(existingConflict, 'Seller staff');
 
       const targetRole = await this.upsertSellerRoleTx(tx, input.role_code);
 
@@ -748,11 +732,7 @@ export class SellersService {
   async previewInvitation(rawToken: string): Promise<SellerInvitationPreviewDto> {
     const now = new Date();
     const invitation = await this.findValidSellerInvitationOrThrow(rawToken, now);
-    const conflict = await this.findUserByInviteTarget(
-      this.prisma,
-      invitation.email,
-      invitation.phone,
-    );
+    const conflict = await findUserByInviteTarget(this.prisma, invitation.email, invitation.phone);
 
     return {
       store_name: invitation.seller.storeName,
@@ -794,27 +774,8 @@ export class SellersService {
     const sellerId = invitation.sellerId;
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const existingConflict = await this.findUserByInviteTarget(
-        tx,
-        invitation.email,
-        invitation.phone,
-      );
-      if (existingConflict === 'email') {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message:
-            'An account with this email already exists. Please log in and accept the invitation.',
-        });
-      }
-      if (existingConflict === 'phone') {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message:
-            'An account with this phone number already exists. Please log in and accept the invitation.',
-        });
-      }
+      const existingConflict = await findUserByInviteTarget(tx, invitation.email, invitation.phone);
+      throwIfExistingInviteUser(existingConflict, 'Seller staff');
 
       const account = await authService.createAccountWithSessionTx(tx, {
         email: invitation.email ? invitation.email.toLowerCase() : null,
@@ -866,34 +827,6 @@ export class SellersService {
       seller: this.toSellerDto(invitation.seller),
       member: this.toMemberDto(result.member),
     };
-  }
-
-  private async findUserByInviteTarget(
-    client: Pick<Prisma.TransactionClient, 'user'>,
-    email: string | null,
-    phone: string | null,
-  ): Promise<'email' | 'phone' | null> {
-    if (email) {
-      const existingEmail = await client.user.findUnique({
-        where: { email: email.toLowerCase() },
-        select: { id: true },
-      });
-      if (existingEmail) {
-        return 'email';
-      }
-    }
-
-    if (phone) {
-      const existingPhone = await client.user.findUnique({
-        where: { phone },
-        select: { id: true },
-      });
-      if (existingPhone) {
-        return 'phone';
-      }
-    }
-
-    return null;
   }
 
   private async findValidSellerInvitationOrThrow(rawToken: string, now: Date) {
@@ -1155,7 +1088,7 @@ export class SellersService {
   }
 
   private hashToken(rawToken: string): string {
-    return createHash('sha256').update(rawToken.trim()).digest('hex');
+    return hashInvitationToken(rawToken);
   }
 
   private toSellerDto(seller: Seller): SellerDto {

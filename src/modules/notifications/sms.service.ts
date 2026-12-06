@@ -60,6 +60,20 @@ export class SmsService {
     await this.sendInvitationSms(phone, storeName, token, expiresInHours);
   }
 
+  async sendPlatformInvitationSms(
+    phone: string,
+    roleName: string,
+    token: string,
+    expiresInHours: number,
+  ): Promise<void> {
+    await this.sendInvitationSms(
+      phone,
+      `${this.config.appName} platform team (${roleName})`,
+      token,
+      expiresInHours,
+    );
+  }
+
   private async sendInvitationSms(
     phone: string,
     entityName: string,

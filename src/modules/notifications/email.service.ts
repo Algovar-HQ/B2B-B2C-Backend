@@ -101,6 +101,23 @@ export class EmailService {
     });
   }
 
+  async sendPlatformInvitationEmail(
+    to: string,
+    roleName: string,
+    token: string,
+    expiresInHours: number,
+  ): Promise<void> {
+    await this.sendEntityInvitationEmail({
+      to,
+      entityName: `${this.config.appName} (${roleName})`,
+      entityLabel: 'platform staff on',
+      token,
+      expiresInHours,
+      invitePath: this.config.platformInvitePath ?? '/platform/invitations/onboard',
+      ctaLabel: 'Accept Platform Staff',
+    });
+  }
+
   private buildInviteUrl(invitePath: string, token: string): string {
     const baseUrl = (this.config.frontendUrl ?? 'http://localhost:3000').replace(/\/+$/, '');
     const normalizedPath = invitePath.startsWith('/') ? invitePath : `/${invitePath}`;

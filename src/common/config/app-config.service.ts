@@ -42,6 +42,10 @@ export class AppConfigService {
     return this.configService.get('SELLER_INVITE_PATH', { infer: true });
   }
 
+  get platformInvitePath(): string {
+    return this.configService.get('PLATFORM_INVITE_PATH', { infer: true });
+  }
+
   get swaggerEnabled(): boolean {
     return this.configService.get('SWAGGER_ENABLED', { infer: true });
   }

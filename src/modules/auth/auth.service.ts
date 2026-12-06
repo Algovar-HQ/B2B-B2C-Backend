@@ -1443,7 +1443,8 @@ export class AuthService {
       passwordHash: string | null;
       fullName: string;
       locale: string;
-      accountType: 'customer' | 'b2b_buyer' | 'seller';
+      accountType?: 'customer' | 'b2b_buyer' | 'seller';
+      platformRoleId?: bigint;
       referredByUserId?: bigint | null;
       marketingOptIn?: boolean;
       now?: Date;
@@ -1455,25 +1456,7 @@ export class AuthService {
     sessionId: bigint;
     expiresAt: Date;
   }> {
-    const { roleScope, roleCode, roleName } = this.resolveAccountTypeRole(params.accountType);
     const now = params.now ?? new Date();
-
-    const role = await tx.role.upsert({
-      where: {
-        scope_code: {
-          scope: roleScope,
-          code: roleCode,
-        },
-      },
-      update: {},
-      create: {
-        scope: roleScope,
-        code: roleCode,
-        name: roleName,
-        description: `Default ${roleName} role`,
-        isSystem: true,
-      },
-    });
 
     const createdUser = await tx.user.create({
       data: {
@@ -1492,12 +1475,43 @@ export class AuthService {
       },
     });
 
-    await tx.userRole.create({
-      data: {
-        userId: createdUser.id,
-        roleId: role.id,
-      },
-    });
+    if (params.platformRoleId !== undefined) {
+      await tx.platformStaff.create({
+        data: {
+          userId: createdUser.id,
+          roleId: params.platformRoleId,
+          roleScope: 'platform',
+          status: 'active',
+        },
+      });
+    } else {
+      const { roleScope, roleCode, roleName } = this.resolveAccountTypeRole(
+        params.accountType ?? 'customer',
+      );
+      const role = await tx.role.upsert({
+        where: {
+          scope_code: {
+            scope: roleScope,
+            code: roleCode,
+          },
+        },
+        update: {},
+        create: {
+          scope: roleScope,
+          code: roleCode,
+          name: roleName,
+          description: `Default ${roleName} role`,
+          isSystem: true,
+        },
+      });
+
+      await tx.userRole.create({
+        data: {
+          userId: createdUser.id,
+          roleId: role.id,
+        },
+      });
+    }
 
     const userWithAccess = await tx.user.findUniqueOrThrow({
       where: { id: createdUser.id },

@@ -225,7 +225,7 @@ model Company {
 
 model Invitation {
   id               BigInt    @id @default(autoincrement())
-  sellerId         BigInt    @map("seller_id")
+  sellerId         BigInt?   @map("seller_id")
   roleId           BigInt    @map("role_id")
   roleScope        String    @default("seller") @map("role_scope")
   email            String?
@@ -239,12 +239,13 @@ model Invitation {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  seller     Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  role       Role   @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  invitedBy  User?  @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  acceptedBy User?  @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  seller     Seller? @relation(fields: [sellerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role       Role    @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  invitedBy  User?   @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  acceptedBy User?   @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([sellerId])
+  @@index([roleScope])
   @@index([email])
   @@index([phone])
   @@map("invitations")
