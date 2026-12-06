@@ -61,9 +61,7 @@ export class AuthService {
       type: argon2.argon2id,
     });
 
-    const roleScope = input.account_type === 'b2b_buyer' ? 'organization' : 'customer';
-    const roleCode = input.account_type;
-    const roleName = input.account_type === 'b2b_buyer' ? 'B2B Buyer' : 'Customer';
+    const { roleScope, roleCode, roleName } = this.resolveAccountTypeRole(input.account_type);
 
     const result = await this.prisma.$transaction(async (tx) => {
       const existingEmail = await tx.user.findUnique({
@@ -1189,9 +1187,7 @@ export class AuthService {
     normalizedIdentifier: string,
     context: RequestClientContext,
   ): Promise<AuthResponseDto> {
-    const roleScope = input.account_type === 'b2b_buyer' ? 'organization' : 'customer';
-    const roleCode = input.account_type;
-    const roleName = input.account_type === 'b2b_buyer' ? 'B2B Buyer' : 'Customer';
+    const { roleScope, roleCode, roleName } = this.resolveAccountTypeRole(input.account_type);
     const now = new Date();
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -1533,5 +1529,20 @@ export class AuthService {
 
   private generateReferralCode(): string {
     return `USR-${randomBytes(4).toString('hex').toUpperCase()}`;
+  }
+
+  private resolveAccountTypeRole(accountType: 'customer' | 'b2b_buyer' | 'seller'): {
+    roleScope: string;
+    roleCode: string;
+    roleName: string;
+  } {
+    switch (accountType) {
+      case 'b2b_buyer':
+        return { roleScope: 'organization', roleCode: 'b2b_buyer', roleName: 'B2B Buyer' };
+      case 'seller':
+        return { roleScope: 'seller', roleCode: 'seller', roleName: 'Seller' };
+      default:
+        return { roleScope: 'customer', roleCode: 'customer', roleName: 'Customer' };
+    }
   }
 }

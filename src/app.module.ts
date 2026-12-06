@@ -13,6 +13,7 @@ import { PermissionsGuard } from './modules/auth/guards/permissions.guard';
 import { RolesGuard } from './modules/auth/guards/roles.guard';
 import { HealthModule } from './modules/health/health.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { SellersModule } from './modules/sellers/sellers.module';
 import { UsersModule } from './modules/users/users.module';
 import { RedisModule } from './redis/redis.module';
 
@@ -26,6 +27,7 @@ import { RedisModule } from './redis/redis.module';
     UsersModule,
     AuthModule,
     OrganizationsModule,
+    SellersModule,
   ],
   providers: [
     {

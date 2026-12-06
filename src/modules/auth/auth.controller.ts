@@ -89,7 +89,7 @@ export class AuthController {
   @Public()
   @Post('register')
   @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:register' })
-  @ApiOperation({ summary: 'Register a new B2C customer or B2B buyer account' })
+  @ApiOperation({ summary: 'Register a new B2C customer, B2B buyer, or seller account' })
   @ApiBody({ type: RegisterDto })
   @ApiResponse({ status: 201, type: AuthResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })

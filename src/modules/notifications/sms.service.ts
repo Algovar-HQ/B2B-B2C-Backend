@@ -57,7 +57,25 @@ export class SmsService {
     token: string,
     expiresInHours: number,
   ): Promise<void> {
-    const message = `${this.config.appName}: You are invited to join ${organizationName}. Token: ${token}. Expires in ${expiresInHours}h.`;
+    await this.sendInvitationSms(phone, organizationName, token, expiresInHours);
+  }
+
+  async sendSellerInvitationSms(
+    phone: string,
+    storeName: string,
+    token: string,
+    expiresInHours: number,
+  ): Promise<void> {
+    await this.sendInvitationSms(phone, storeName, token, expiresInHours);
+  }
+
+  private async sendInvitationSms(
+    phone: string,
+    entityName: string,
+    token: string,
+    expiresInHours: number,
+  ): Promise<void> {
+    const message = `${this.config.appName}: You are invited to join ${entityName}. Token: ${token}. Expires in ${expiresInHours}h.`;
 
     if (this.config.smsProvider === 'log') {
       this.logger.log(

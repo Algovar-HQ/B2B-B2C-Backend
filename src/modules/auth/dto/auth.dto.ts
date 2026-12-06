@@ -15,7 +15,7 @@ export const registerSchema = z.object({
   full_name: z.string().trim().min(2).max(120),
   phone: z.string().trim().min(6).max(30).optional(),
   locale: z.enum(['en', 'bn']).default('en'),
-  account_type: z.enum(['customer', 'b2b_buyer']).default('customer'),
+  account_type: z.enum(['customer', 'b2b_buyer', 'seller']).default('customer'),
   marketing_opt_in: z.boolean().default(false),
   terms_accepted: z
     .boolean()
@@ -42,8 +42,8 @@ export class RegisterDto {
   @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'] })
   locale?: 'en' | 'bn';
 
-  @ApiPropertyOptional({ example: 'customer', enum: ['customer', 'b2b_buyer'] })
-  account_type?: 'customer' | 'b2b_buyer';
+  @ApiPropertyOptional({ example: 'customer', enum: ['customer', 'b2b_buyer', 'seller'] })
+  account_type?: 'customer' | 'b2b_buyer' | 'seller';
 
   @ApiPropertyOptional({ example: false })
   marketing_opt_in?: boolean;

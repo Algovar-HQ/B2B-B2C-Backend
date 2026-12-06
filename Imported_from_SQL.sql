@@ -1605,7 +1605,10 @@ ALTER TABLE "organization_members" ADD CONSTRAINT "uq_organization_members_organ
 ALTER TABLE "approval_policies" ADD CONSTRAINT "uq_approval_policies_organization_id_version" UNIQUE ("organization_id", "version");
 ALTER TABLE "approval_policies" ADD CONSTRAINT "uq_approval_policies_id_organization_id" UNIQUE ("id", "organization_id");
 ALTER TABLE "approval_policy_steps" ADD CONSTRAINT "uq_approval_policy_steps_policy_id_step_no" UNIQUE ("policy_id", "step_no");
+ALTER TABLE "sellers" ADD CONSTRAINT "uq_sellers_store_slug" UNIQUE ("store_slug");
+ALTER TABLE "sellers" ADD CONSTRAINT "uq_sellers_created_by_user_id" UNIQUE ("created_by_user_id");
 ALTER TABLE "seller_members" ADD CONSTRAINT "uq_seller_members_seller_id_user_id" UNIQUE ("seller_id", "user_id");
+ALTER TABLE "seller_members" ADD CONSTRAINT "uq_seller_members_user_id" UNIQUE ("user_id");
 ALTER TABLE "seller_policies" ADD CONSTRAINT "uq_seller_policies_seller_id_type_version" UNIQUE ("seller_id", "type", "version");
 ALTER TABLE "invitations" ADD CONSTRAINT "uq_invitations_token_hash" UNIQUE ("token_hash");
 ALTER TABLE "categories" ADD CONSTRAINT "uq_categories_slug" UNIQUE ("slug");
