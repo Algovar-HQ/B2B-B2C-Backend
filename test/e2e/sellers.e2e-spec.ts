@@ -904,5 +904,94 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
 
     expect(approveRes.body.verification_status).toBe('approved');
     expect(approveRes.body.approved_at).toBeTruthy();
+
+    // 8. Single-step invitation onboarding (register + verify + accept + login in one call)
+    await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/invitations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        email: 'staff.onboard@dhakasupply.com',
+        role_code: 'seller_staff',
+      })
+      .expect(201);
+
+    const staffInviteToken = dispatchedSellerInvites.get('staff.onboard@dhakasupply.com');
+    expect(staffInviteToken).toBeTruthy();
+
+    // Frontend form previews invitation metadata before showing onboard form
+    const previewRes = await request(app!.getHttpServer())
+      .get('/api/v1/sellers/invitations/preview')
+      .query({ token: staffInviteToken })
+      .expect(200);
+
+    expect(previewRes.body).toMatchObject({
+      store_name: 'Dhaka Supply',
+      store_slug: 'dhaka-supply',
+      role_code: 'seller_staff',
+      role_name: 'Seller Staff',
+      email: 'staff.onboard@dhakasupply.com',
+      phone: null,
+      account_exists: false,
+    });
+
+    const onboardRes = await request(app!.getHttpServer())
+      .post('/api/v1/sellers/invitations/onboard')
+      .send({
+        token: staffInviteToken,
+        full_name: 'Onboarded Staff',
+        password: 'StaffPassword123!',
+      })
+      .expect(201);
+
+    expect(onboardRes.body.user.email).toBe('staff.onboard@dhakasupply.com');
+    expect(onboardRes.body.user.email_verified_at).toBeTruthy();
+    expect(onboardRes.body.user.roles).toContain('seller');
+    expect(onboardRes.body.tokens.access_token).toBeTruthy();
+    expect(onboardRes.body.seller.id).toBe(storeId);
+    expect(onboardRes.body.member.role_code).toBe('seller_staff');
+    expect(onboardRes.headers['set-cookie']).toBeDefined();
+
+    // Onboarded staff can immediately access their store using the returned access_token
+    const staffMineRes = await request(app!.getHttpServer())
+      .get('/api/v1/sellers/mine')
+      .set('Authorization', `Bearer ${onboardRes.body.tokens.access_token}`)
+      .expect(200);
+    expect(staffMineRes.body.id).toBe(storeId);
+    expect(staffMineRes.body.my_role).toBe('seller_staff');
+
+    // Reusing the claimed token fails with 400
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers/invitations/onboard')
+      .send({
+        token: staffInviteToken,
+        full_name: 'Duplicate Attempt',
+        password: 'StaffPassword123!',
+      })
+      .expect(400);
+
+    // Inviting an already-registered email cannot use /onboard (409)
+    await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/invitations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        email: 'shopper@example.com',
+        role_code: 'seller_staff',
+      })
+      .expect(201);
+
+    const existingPreviewRes = await request(app!.getHttpServer())
+      .get('/api/v1/sellers/invitations/preview')
+      .query({ token: dispatchedSellerInvites.get('shopper@example.com') })
+      .expect(200);
+    expect(existingPreviewRes.body.account_exists).toBe(true);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers/invitations/onboard')
+      .send({
+        token: dispatchedSellerInvites.get('shopper@example.com'),
+        full_name: 'Already Exists',
+        password: 'StaffPassword123!',
+      })
+      .expect(409);
   });
 });

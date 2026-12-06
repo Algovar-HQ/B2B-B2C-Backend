@@ -1,17 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
+import { passwordPolicySchema } from '../../../common/validation/password-policy.schema';
 import { UserProfileDto } from '../../users/dto/user.dto';
 
 export const registerSchema = z.object({
   email: z.email().trim().toLowerCase(),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(128, 'Password must be at most 128 characters long')
-    .regex(
-      /^(?=.*[A-Za-z])(?=.*\d).+$/,
-      'Password must contain at least one letter and one number',
-    ),
+  password: passwordPolicySchema,
   full_name: z.string().trim().min(2).max(120),
   phone: z.string().trim().min(6).max(30).optional(),
   locale: z.enum(['en', 'bn']).default('en'),

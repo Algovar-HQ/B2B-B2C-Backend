@@ -6,6 +6,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
+import {
+  type CookieDescriptor,
+  type RequestClientContext,
+} from '../../common/http/request-context.util';
 import { type JwtAccessPayload, type JwtRefreshPayload } from '../../common/types/auth-user.type';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthCacheService } from '../../redis/auth-cache.service';
@@ -33,11 +37,7 @@ import { OtpService } from './otp.service';
 import { parseDurationToSeconds } from './utils/duration.util';
 import { hashRefreshToken } from './utils/token-hash.util';
 
-export interface RequestClientContext {
-  ipAddress: string | null;
-  userAgent: string | null;
-  requestId?: string | null;
-}
+export type { RequestClientContext };
 
 @Injectable()
 export class AuthService {
@@ -57,11 +57,7 @@ export class AuthService {
 
   async register(input: RegisterInput, context: RequestClientContext): Promise<AuthResponseDto> {
     const email = input.email.trim().toLowerCase();
-    const passwordHash = await argon2.hash(input.password, {
-      type: argon2.argon2id,
-    });
-
-    const { roleScope, roleCode, roleName } = this.resolveAccountTypeRole(input.account_type);
+    const passwordHash = await this.hashPassword(input.password);
 
     const result = await this.prisma.$transaction(async (tx) => {
       const existingEmail = await tx.user.findUnique({
@@ -107,59 +103,17 @@ export class AuthService {
         referredByUserId = referrer.id;
       }
 
-      const role = await tx.role.upsert({
-        where: {
-          scope_code: {
-            scope: roleScope,
-            code: roleCode,
-          },
-        },
-        update: {},
-        create: {
-          scope: roleScope,
-          code: roleCode,
-          name: roleName,
-          description: `Default ${roleName} role`,
-          isSystem: true,
-        },
+      return this.createAccountWithSessionTx(tx, {
+        email,
+        phone: input.phone ?? null,
+        passwordHash,
+        fullName: input.full_name,
+        locale: input.locale ?? 'en',
+        accountType: input.account_type,
+        referredByUserId,
+        marketingOptIn: input.marketing_opt_in,
+        context,
       });
-
-      const createdUser = await tx.user.create({
-        data: {
-          email,
-          phone: input.phone ?? null,
-          passwordHash,
-          fullName: input.full_name,
-          locale: input.locale ?? 'en',
-          referralCode: this.generateReferralCode(),
-          referredByUserId,
-          marketingOptIn: input.marketing_opt_in,
-          termsAcceptedAt: new Date(),
-          lastLoginAt: new Date(),
-        },
-      });
-
-      await tx.userRole.create({
-        data: {
-          userId: createdUser.id,
-          roleId: role.id,
-        },
-      });
-
-      const userWithAccess = await tx.user.findUniqueOrThrow({
-        where: { id: createdUser.id },
-        include: userWithAccessInclude,
-      });
-
-      const profile = this.usersService.toProfileDto(userWithAccess);
-      const issued = await this.issueSessionTokensTx(tx, profile, randomUUID(), context);
-
-      return {
-        user: profile,
-        tokens: issued.tokens,
-        sessionId: issued.sessionId,
-        expiresAt: issued.expiresAt,
-      };
     });
 
     await this.cacheActiveSessionAndUser(
@@ -1187,7 +1141,6 @@ export class AuthService {
     normalizedIdentifier: string,
     context: RequestClientContext,
   ): Promise<AuthResponseDto> {
-    const { roleScope, roleCode, roleName } = this.resolveAccountTypeRole(input.account_type);
     const now = new Date();
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -1229,61 +1182,20 @@ export class AuthService {
         referredByUserId = referrer.id;
       }
 
-      const role = await tx.role.upsert({
-        where: {
-          scope_code: {
-            scope: roleScope,
-            code: roleCode,
-          },
-        },
-        update: {},
-        create: {
-          scope: roleScope,
-          code: roleCode,
-          name: roleName,
-          description: `Default ${roleName} role`,
-          isSystem: true,
-        },
+      return this.createAccountWithSessionTx(tx, {
+        email: input.channel === 'email' ? normalizedIdentifier : null,
+        phone: input.channel === 'phone' ? normalizedIdentifier : null,
+        emailVerifiedAt: input.channel === 'email' ? now : null,
+        phoneVerifiedAt: input.channel === 'phone' ? now : null,
+        passwordHash: null,
+        fullName: input.full_name ?? 'User',
+        locale: input.locale ?? 'en',
+        accountType: input.account_type,
+        referredByUserId,
+        marketingOptIn: input.marketing_opt_in,
+        now,
+        context,
       });
-
-      const createdUser = await tx.user.create({
-        data: {
-          email: input.channel === 'email' ? normalizedIdentifier : null,
-          phone: input.channel === 'phone' ? normalizedIdentifier : null,
-          emailVerifiedAt: input.channel === 'email' ? now : null,
-          phoneVerifiedAt: input.channel === 'phone' ? now : null,
-          passwordHash: null,
-          fullName: input.full_name ?? 'User',
-          locale: input.locale ?? 'en',
-          referralCode: this.generateReferralCode(),
-          referredByUserId,
-          marketingOptIn: input.marketing_opt_in,
-          termsAcceptedAt: now,
-          lastLoginAt: now,
-        },
-      });
-
-      await tx.userRole.create({
-        data: {
-          userId: createdUser.id,
-          roleId: role.id,
-        },
-      });
-
-      const userWithAccess = await tx.user.findUniqueOrThrow({
-        where: { id: createdUser.id },
-        include: userWithAccessInclude,
-      });
-
-      const profile = this.usersService.toProfileDto(userWithAccess);
-      const issued = await this.issueSessionTokensTx(tx, profile, randomUUID(), context);
-
-      return {
-        user: profile,
-        tokens: issued.tokens,
-        sessionId: issued.sessionId,
-        expiresAt: issued.expiresAt,
-      };
     });
 
     await this.cacheActiveSessionAndUser(
@@ -1501,7 +1413,109 @@ export class AuthService {
     };
   }
 
-  private async cacheActiveSessionAndUser(
+  async hashPassword(password: string): Promise<string> {
+    return argon2.hash(password, {
+      type: argon2.argon2id,
+    });
+  }
+
+  getRefreshCookieDescriptor(): CookieDescriptor {
+    return {
+      name: this.config.cookieRefreshName,
+      maxAgeMs: parseDurationToSeconds(this.config.jwtRefreshExpiresIn) * 1000,
+      options: {
+        httpOnly: true,
+        secure: this.config.cookieSecure,
+        sameSite: this.config.cookieSameSite,
+        path: this.config.cookiePath,
+        ...(this.config.cookieDomain ? { domain: this.config.cookieDomain } : {}),
+      },
+    };
+  }
+
+  async createAccountWithSessionTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      email: string | null;
+      phone: string | null;
+      emailVerifiedAt?: Date | null;
+      phoneVerifiedAt?: Date | null;
+      passwordHash: string | null;
+      fullName: string;
+      locale: string;
+      accountType: 'customer' | 'b2b_buyer' | 'seller';
+      referredByUserId?: bigint | null;
+      marketingOptIn?: boolean;
+      now?: Date;
+      context: RequestClientContext;
+    },
+  ): Promise<{
+    user: UserProfileDto;
+    tokens: AuthTokensDto;
+    sessionId: bigint;
+    expiresAt: Date;
+  }> {
+    const { roleScope, roleCode, roleName } = this.resolveAccountTypeRole(params.accountType);
+    const now = params.now ?? new Date();
+
+    const role = await tx.role.upsert({
+      where: {
+        scope_code: {
+          scope: roleScope,
+          code: roleCode,
+        },
+      },
+      update: {},
+      create: {
+        scope: roleScope,
+        code: roleCode,
+        name: roleName,
+        description: `Default ${roleName} role`,
+        isSystem: true,
+      },
+    });
+
+    const createdUser = await tx.user.create({
+      data: {
+        email: params.email,
+        phone: params.phone,
+        emailVerifiedAt: params.emailVerifiedAt ?? null,
+        phoneVerifiedAt: params.phoneVerifiedAt ?? null,
+        passwordHash: params.passwordHash,
+        fullName: params.fullName,
+        locale: params.locale,
+        referralCode: this.generateReferralCode(),
+        referredByUserId: params.referredByUserId ?? null,
+        marketingOptIn: params.marketingOptIn ?? false,
+        termsAcceptedAt: now,
+        lastLoginAt: now,
+      },
+    });
+
+    await tx.userRole.create({
+      data: {
+        userId: createdUser.id,
+        roleId: role.id,
+      },
+    });
+
+    const userWithAccess = await tx.user.findUniqueOrThrow({
+      where: { id: createdUser.id },
+      include: userWithAccessInclude,
+    });
+
+    const profile = this.usersService.toProfileDto(userWithAccess);
+    const issued = await this.issueSessionTokensTx(tx, profile, randomUUID(), params.context);
+
+    return {
+      user: profile,
+      tokens: issued.tokens,
+      sessionId: issued.sessionId,
+      expiresAt: issued.expiresAt,
+    };
+  }
+
+  async cacheActiveSessionAndUser(
     sessionId: string,
     profile: UserProfileDto,
     expiresAt: Date,

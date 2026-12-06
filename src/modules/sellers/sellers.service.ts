@@ -10,8 +10,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
+import { type RequestClientContext } from '../../common/http/request-context.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
+import { AuthService } from '../auth/auth.service';
 import { encryptSecret } from '../auth/utils/crypto-secret.util';
 import { EmailService } from '../notifications/email.service';
 import { SmsService } from '../notifications/sms.service';
@@ -21,9 +23,12 @@ import {
   type CreateSellerInvitationInput,
   type CreateSellerPayoutMethodInput,
   type CreateSellerPolicyInput,
+  type OnboardSellerInvitationInput,
+  type OnboardSellerInvitationResponseDto,
   type SellerActionResponseDto,
   type SellerDto,
   type SellerInvitationDto,
+  type SellerInvitationPreviewDto,
   type SellerMemberDto,
   type SellerPayoutMethodDto,
   type SellerPolicyDto,
@@ -77,6 +82,7 @@ export class SellersService {
     private readonly emailService: EmailService,
     private readonly smsService: SmsService,
     @Optional() private readonly auditLog?: AuditLogService,
+    @Optional() private readonly authService?: AuthService,
   ) {}
 
   parseId(rawId: string, label = 'ID'): bigint {
@@ -718,12 +724,134 @@ export class SellersService {
     };
   }
 
+  async previewInvitation(rawToken: string): Promise<SellerInvitationPreviewDto> {
+    const now = new Date();
+    const invitation = await this.findValidSellerInvitationOrThrow(rawToken, now);
+    const conflict = await this.findUserByInviteTarget(
+      this.prisma,
+      invitation.email,
+      invitation.phone,
+    );
+
+    return {
+      store_name: invitation.seller.storeName,
+      store_slug: invitation.seller.storeSlug,
+      role_code: invitation.role.code,
+      role_name: invitation.role.name,
+      email: invitation.email,
+      phone: invitation.phone,
+      account_exists: conflict !== null,
+      expires_at: invitation.expiresAt.toISOString(),
+    };
+  }
+
+  async onboardInvitation(
+    input: OnboardSellerInvitationInput,
+    context: RequestClientContext,
+  ): Promise<OnboardSellerInvitationResponseDto> {
+    if (!this.authService) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Authentication service is unavailable',
+      });
+    }
+
+    const now = new Date();
+    const invitation = await this.findValidSellerInvitationOrThrow(input.token, now);
+
+    if (!invitation.email && !invitation.phone) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Invitation is missing a target email or phone',
+      });
+    }
+
+    const passwordHash = await this.authService.hashPassword(input.password);
+    const authService = this.authService;
+    const sellerId = invitation.sellerId;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const existingConflict = await this.findUserByInviteTarget(
+        tx,
+        invitation.email,
+        invitation.phone,
+      );
+      if (existingConflict === 'email') {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message:
+            'An account with this email already exists. Please log in and accept the invitation.',
+        });
+      }
+      if (existingConflict === 'phone') {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message:
+            'An account with this phone number already exists. Please log in and accept the invitation.',
+        });
+      }
+
+      const account = await authService.createAccountWithSessionTx(tx, {
+        email: invitation.email ? invitation.email.toLowerCase() : null,
+        phone: invitation.phone ?? null,
+        emailVerifiedAt: invitation.email ? now : null,
+        phoneVerifiedAt: invitation.phone ? now : null,
+        passwordHash,
+        fullName: input.full_name,
+        locale: input.locale ?? 'en',
+        accountType: 'seller',
+        now,
+        context,
+      });
+
+      const member = await this.claimInvitationAndCreateMemberTx(
+        tx,
+        invitation,
+        BigInt(account.user.id),
+        now,
+      );
+
+      return { account, member };
+    });
+
+    await this.authService.cacheActiveSessionAndUser(
+      result.account.sessionId.toString(),
+      result.account.user,
+      result.account.expiresAt,
+    );
+
+    await this.auditLog?.record({
+      actorUserId: BigInt(result.account.user.id),
+      action: 'SELLER_INVITATION_ONBOARDED',
+      entityType: 'invitation',
+      entityId: invitation.id.toString(),
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+      requestId: context.requestId ?? null,
+      newValues: { seller_id: sellerId.toString(), role_code: invitation.role.code },
+    });
+
+    this.logger.log(
+      `Onboarded user ${result.account.user.id} into seller store ${sellerId.toString()} (${invitation.role.code})`,
+    );
+
+    return {
+      user: result.account.user,
+      tokens: result.account.tokens,
+      seller: this.toSellerDto(invitation.seller),
+      member: this.toMemberDto(result.member),
+    };
+  }
+
   async acceptInvitation(
     rawUserId: string,
     rawToken: string,
   ): Promise<AcceptSellerInvitationResponseDto> {
     const userId = this.parseId(rawUserId, 'user ID');
-    const tokenHash = this.hashToken(rawToken);
     const now = new Date();
 
     const user = await this.prisma.user.findUnique({
@@ -746,6 +874,77 @@ export class SellersService {
       });
     }
 
+    const invitation = await this.findValidSellerInvitationOrThrow(rawToken, now);
+
+    if (invitation.email) {
+      if (user.email?.toLowerCase() !== invitation.email.toLowerCase() || !user.emailVerifiedAt) {
+        throw new AppException({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: ErrorCode.FORBIDDEN,
+          message: 'A verified email matching this invitation is required to accept',
+        });
+      }
+    }
+
+    if (invitation.phone) {
+      if (user.phone !== invitation.phone || !user.phoneVerifiedAt) {
+        throw new AppException({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: ErrorCode.FORBIDDEN,
+          message: 'A verified phone number matching this invitation is required to accept',
+        });
+      }
+    }
+
+    const sellerId = invitation.sellerId;
+    const member = await this.prisma.$transaction((tx) =>
+      this.claimInvitationAndCreateMemberTx(tx, invitation, userId, now),
+    );
+
+    await this.auditLog?.record({
+      actorUserId: userId,
+      action: 'SELLER_INVITATION_ACCEPTED',
+      entityType: 'invitation',
+      entityId: invitation.id.toString(),
+      newValues: { seller_id: sellerId.toString(), role_code: invitation.role.code },
+    });
+
+    return {
+      seller: this.toSellerDto(invitation.seller),
+      member: this.toMemberDto(member),
+    };
+  }
+
+  private async findUserByInviteTarget(
+    client: Pick<Prisma.TransactionClient, 'user'>,
+    email: string | null,
+    phone: string | null,
+  ): Promise<'email' | 'phone' | null> {
+    if (email) {
+      const existingEmail = await client.user.findUnique({
+        where: { email: email.toLowerCase() },
+        select: { id: true },
+      });
+      if (existingEmail) {
+        return 'email';
+      }
+    }
+
+    if (phone) {
+      const existingPhone = await client.user.findUnique({
+        where: { phone },
+        select: { id: true },
+      });
+      if (existingPhone) {
+        return 'phone';
+      }
+    }
+
+    return null;
+  }
+
+  private async findValidSellerInvitationOrThrow(rawToken: string, now: Date) {
+    const tokenHash = this.hashToken(rawToken);
     const invitation = await this.prisma.invitation.findUnique({
       where: { tokenHash },
       include: {
@@ -769,87 +968,63 @@ export class SellersService {
       });
     }
 
-    if (invitation.email) {
-      if (user.email?.toLowerCase() !== invitation.email.toLowerCase() || !user.emailVerifiedAt) {
-        throw new AppException({
-          statusCode: HttpStatus.FORBIDDEN,
-          code: ErrorCode.FORBIDDEN,
-          message: 'A verified email matching this invitation is required to accept',
-        });
-      }
-    }
-
-    if (invitation.phone) {
-      if (user.phone !== invitation.phone || !user.phoneVerifiedAt) {
-        throw new AppException({
-          statusCode: HttpStatus.FORBIDDEN,
-          code: ErrorCode.FORBIDDEN,
-          message: 'A verified phone number matching this invitation is required to accept',
-        });
-      }
-    }
-
-    const sellerId = invitation.sellerId;
-
-    const member = await this.prisma.$transaction(async (tx) => {
-      const existingStoreMembership = await tx.sellerMember.findUnique({
-        where: { userId },
-        select: { id: true },
-      });
-
-      if (existingStoreMembership) {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message: 'A user can own or belong to only one seller store',
-        });
-      }
-
-      const claimed = await tx.invitation.updateMany({
-        where: {
-          id: invitation.id,
-          acceptedAt: null,
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-        data: {
-          acceptedAt: now,
-          acceptedByUserId: userId,
-        },
-      });
-
-      if (claimed.count === 0) {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message: 'Invitation has already been claimed',
-        });
-      }
-
-      return tx.sellerMember.create({
-        data: {
-          sellerId,
-          userId,
-          roleId: invitation.roleId,
-          roleScope: 'seller',
-          status: 'active',
-        },
-        include: sellerMemberInclude,
-      });
-    });
-
-    await this.auditLog?.record({
-      actorUserId: userId,
-      action: 'SELLER_INVITATION_ACCEPTED',
-      entityType: 'invitation',
-      entityId: invitation.id.toString(),
-      newValues: { seller_id: sellerId.toString(), role_code: invitation.role.code },
-    });
-
     return {
-      seller: this.toSellerDto(invitation.seller),
-      member: this.toMemberDto(member),
+      ...invitation,
+      sellerId: invitation.sellerId,
+      seller: invitation.seller,
     };
+  }
+
+  private async claimInvitationAndCreateMemberTx(
+    tx: Prisma.TransactionClient,
+    invitation: { id: bigint; sellerId: bigint; roleId: bigint },
+    userId: bigint,
+    now: Date,
+  ) {
+    const existingStoreMembership = await tx.sellerMember.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+
+    if (existingStoreMembership) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+        message: 'A user can own or belong to only one seller store',
+      });
+    }
+
+    const claimed = await tx.invitation.updateMany({
+      where: {
+        id: invitation.id,
+        acceptedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: {
+        acceptedAt: now,
+        acceptedByUserId: userId,
+      },
+    });
+
+    if (claimed.count === 0) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+        message: 'Invitation has already been claimed',
+      });
+    }
+
+    return tx.sellerMember.create({
+      data: {
+        sellerId: invitation.sellerId,
+        userId,
+        roleId: invitation.roleId,
+        roleScope: 'seller',
+        status: 'active',
+      },
+      include: sellerMemberInclude,
+    });
   }
 
   async listPayoutMethods(rawSellerId: string): Promise<SellerPayoutMethodDto[]> {

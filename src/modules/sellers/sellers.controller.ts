@@ -1,10 +1,37 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { type Request, type Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
+import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
+import {
+  extractRequestClientContext,
+  setCookieFromDescriptor,
+} from '../../common/http/request-context.util';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
+import { AuthService } from '../auth/auth.service';
 import { AllowPlatformAdminSeller, SellerRoles } from './decorators/seller-access.decorator';
 import {
   AcceptSellerInvitationDto,
@@ -23,9 +50,16 @@ import {
   type CreateSellerPolicyInput,
   createSellerPolicySchema,
   createSellerSchema,
+  OnboardSellerInvitationDto,
+  type OnboardSellerInvitationInput,
+  OnboardSellerInvitationResponseDto,
+  onboardSellerInvitationSchema,
+  type PreviewSellerInvitationQuery,
+  previewSellerInvitationQuerySchema,
   SellerActionResponseDto,
   SellerDto,
   SellerInvitationDto,
+  SellerInvitationPreviewDto,
   SellerMemberDto,
   SellerPayoutMethodDto,
   SellerPolicyDto,
@@ -48,7 +82,10 @@ import { SellersService } from './sellers.service';
 @ApiBearerAuth('JWT-auth')
 @Controller('sellers')
 export class SellersController {
-  constructor(private readonly sellersService: SellersService) {}
+  constructor(
+    private readonly sellersService: SellersService,
+    private readonly authService: AuthService,
+  ) {}
 
   @Post()
   @Roles('seller', 'super_admin', 'platform_admin')
@@ -74,6 +111,53 @@ export class SellersController {
   @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   getMySeller(@CurrentUser() user: AuthenticatedUser): Promise<SellerWithMembershipDto> {
     return this.sellersService.getMySeller(user.id);
+  }
+
+  @Public()
+  @Get('invitations/preview')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'sellers:invitations:preview' })
+  @ApiOperation({
+    summary:
+      'Preview a pending seller invitation by token (used by frontend redirect form before onboarding or login)',
+  })
+  @ApiQuery({ name: 'token', required: true, type: String })
+  @ApiResponse({ status: 200, type: SellerInvitationPreviewDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  previewInvitation(
+    @Query(new ZodValidationPipe(previewSellerInvitationQuerySchema))
+    query: PreviewSellerInvitationQuery,
+  ): Promise<SellerInvitationPreviewDto> {
+    return this.sellersService.previewInvitation(query.token);
+  }
+
+  @Public()
+  @Post('invitations/onboard')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'sellers:invitations:onboard' })
+  @ApiOperation({
+    summary:
+      'Single-step staff onboarding: register with an invitation token, verify email/phone, join the store, and receive auth tokens',
+  })
+  @ApiBody({ type: OnboardSellerInvitationDto })
+  @ApiResponse({ status: 201, type: OnboardSellerInvitationResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  async onboardInvitation(
+    @Body(new ZodValidationPipe(onboardSellerInvitationSchema)) body: OnboardSellerInvitationInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<OnboardSellerInvitationResponseDto> {
+    const result = await this.sellersService.onboardInvitation(
+      body,
+      extractRequestClientContext(req),
+    );
+    setCookieFromDescriptor(
+      res,
+      this.authService.getRefreshCookieDescriptor(),
+      result.tokens.refresh_token,
+    );
+    return result;
   }
 
   @Post('invitations/accept')

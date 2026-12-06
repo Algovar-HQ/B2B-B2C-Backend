@@ -11,7 +11,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { type CookieOptions, type Request, type Response } from 'express';
+import { type Request, type Response } from 'express';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -19,10 +19,14 @@ import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
-import { type RequestWithContext } from '../../common/middleware/request-id.middleware';
+import {
+  extractRequestClientContext,
+  type RequestClientContext,
+  setCookieFromDescriptor,
+} from '../../common/http/request-context.util';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
-import { AuthService, type RequestClientContext } from './auth.service';
+import { AuthService } from './auth.service';
 import {
   AuthResponseDto,
   LoginDto,
@@ -75,7 +79,6 @@ import {
   verifyCodeConfirmSchema,
 } from './dto/otp-password.dto';
 import { MfaService } from './mfa.service';
-import { parseDurationToSeconds } from './utils/duration.util';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -459,16 +462,7 @@ export class AuthController {
   }
 
   private extractContext(req: Request): RequestClientContext {
-    const forwarded = req.headers['x-forwarded-for'];
-    const ipAddress =
-      typeof forwarded === 'string'
-        ? forwarded.split(',')[0].trim()
-        : (req.ip ?? req.socket.remoteAddress ?? null);
-    const userAgentHeader = req.headers['user-agent'];
-    const userAgent = typeof userAgentHeader === 'string' ? userAgentHeader : null;
-    const requestId = (req as RequestWithContext).requestId ?? null;
-
-    return { ipAddress, userAgent, requestId };
+    return extractRequestClientContext(req);
   }
 
   private extractRefreshCookie(req: Request): string | undefined {
@@ -477,25 +471,12 @@ export class AuthController {
     return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined;
   }
 
-  private buildRefreshCookieOptions(): CookieOptions {
-    return {
-      httpOnly: true,
-      secure: this.config.cookieSecure,
-      sameSite: this.config.cookieSameSite,
-      path: this.config.cookiePath,
-      ...(this.config.cookieDomain ? { domain: this.config.cookieDomain } : {}),
-    };
-  }
-
   private setRefreshCookie(res: Response, refreshToken: string): void {
-    const maxAgeMs = parseDurationToSeconds(this.config.jwtRefreshExpiresIn) * 1000;
-    res.cookie(this.config.cookieRefreshName, refreshToken, {
-      ...this.buildRefreshCookieOptions(),
-      maxAge: maxAgeMs,
-    });
+    setCookieFromDescriptor(res, this.authService.getRefreshCookieDescriptor(), refreshToken);
   }
 
   private clearRefreshCookie(res: Response): void {
-    res.clearCookie(this.config.cookieRefreshName, this.buildRefreshCookieOptions());
+    const descriptor = this.authService.getRefreshCookieDescriptor();
+    res.clearCookie(descriptor.name, descriptor.options);
   }
 }

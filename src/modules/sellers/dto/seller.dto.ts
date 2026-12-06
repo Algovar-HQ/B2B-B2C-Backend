@@ -1,5 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
+import { passwordPolicySchema } from '../../../common/validation/password-policy.schema';
+import { AuthTokensDto } from '../../auth/dto/auth.dto';
+import { UserProfileDto } from '../../users/dto/user.dto';
 
 const slugSchema = z
   .string()
@@ -284,11 +287,44 @@ export const acceptSellerInvitationSchema = z.object({
   token: z.string().trim().min(16, 'Invalid invitation token').max(256),
 });
 
+export const previewSellerInvitationQuerySchema = acceptSellerInvitationSchema;
+export type PreviewSellerInvitationQuery = z.infer<typeof previewSellerInvitationQuerySchema>;
+
 export type AcceptSellerInvitationInput = z.infer<typeof acceptSellerInvitationSchema>;
 
 export class AcceptSellerInvitationDto {
   @ApiProperty({ example: 'd41d8cd98f00b204e9800998ecf8427e...' })
   token!: string;
+}
+
+export const onboardSellerInvitationSchema = z.object({
+  token: z.string().trim().min(16, 'Invalid invitation token').max(256),
+  full_name: z.string().trim().min(2).max(120),
+  password: passwordPolicySchema,
+  locale: z.enum(['en', 'bn']).default('en'),
+  terms_accepted: z
+    .boolean()
+    .default(true)
+    .refine((value) => value === true, 'Terms of service must be accepted'),
+});
+
+export type OnboardSellerInvitationInput = z.infer<typeof onboardSellerInvitationSchema>;
+
+export class OnboardSellerInvitationDto {
+  @ApiProperty({ example: 'd41d8cd98f00b204e9800998ecf8427e...' })
+  token!: string;
+
+  @ApiProperty({ example: 'Tariq Rahman' })
+  full_name!: string;
+
+  @ApiProperty({ example: 'StrongPass123!', minLength: 8 })
+  password!: string;
+
+  @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'] })
+  locale?: 'en' | 'bn';
+
+  @ApiPropertyOptional({ example: true })
+  terms_accepted?: boolean;
 }
 
 export const createSellerPayoutMethodSchema = z.object({
@@ -514,7 +550,47 @@ export class SellerInvitationDto {
   created_at!: string;
 }
 
+export class SellerInvitationPreviewDto {
+  @ApiProperty({ example: 'Dhaka Supply Hub' })
+  store_name!: string;
+
+  @ApiProperty({ example: 'dhaka-supply-hub' })
+  store_slug!: string;
+
+  @ApiProperty({ example: 'seller_staff' })
+  role_code!: string;
+
+  @ApiProperty({ example: 'Seller Staff' })
+  role_name!: string;
+
+  @ApiPropertyOptional({ example: 'staff@dhakasupply.com', nullable: true })
+  email!: string | null;
+
+  @ApiPropertyOptional({ example: '+8801712345679', nullable: true })
+  phone!: string | null;
+
+  @ApiProperty({ example: false })
+  account_exists!: boolean;
+
+  @ApiProperty()
+  expires_at!: string;
+}
+
 export class AcceptSellerInvitationResponseDto {
+  @ApiProperty({ type: SellerDto })
+  seller!: SellerDto;
+
+  @ApiProperty({ type: SellerMemberDto })
+  member!: SellerMemberDto;
+}
+
+export class OnboardSellerInvitationResponseDto {
+  @ApiProperty({ type: UserProfileDto })
+  user!: UserProfileDto;
+
+  @ApiProperty({ type: AuthTokensDto })
+  tokens!: AuthTokensDto;
+
   @ApiProperty({ type: SellerDto })
   seller!: SellerDto;
 

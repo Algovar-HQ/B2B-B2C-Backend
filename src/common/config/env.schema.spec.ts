@@ -15,6 +15,9 @@ describe('validateEnv', () => {
     expect(parsed.PORT).toBe(3000);
     expect(parsed.API_PREFIX).toBe('api/v1');
     expect(parsed.CORS_ORIGINS).toEqual(['http://localhost:3000']);
+    expect(parsed.FRONTEND_URL).toBe('http://localhost:3000');
+    expect(parsed.SELLER_INVITE_PATH).toBe('/sellers/invitations/onboard');
+    expect(parsed.ORG_INVITE_PATH).toBe('/organizations/invitations/accept');
     expect(parsed.SWAGGER_ENABLED).toBe(true);
     expect(parsed.JWT_ACCESS_EXPIRES_IN).toBe('15m');
     expect(parsed.JWT_REFRESH_EXPIRES_IN).toBe('7d');

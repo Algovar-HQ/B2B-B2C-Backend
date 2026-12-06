@@ -34,6 +34,18 @@ export class AppConfigService {
     return this.configService.get('CORS_ORIGINS', { infer: true });
   }
 
+  get frontendUrl(): string {
+    return this.configService.get('FRONTEND_URL', { infer: true });
+  }
+
+  get sellerInvitePath(): string {
+    return this.configService.get('SELLER_INVITE_PATH', { infer: true });
+  }
+
+  get orgInvitePath(): string {
+    return this.configService.get('ORG_INVITE_PATH', { infer: true });
+  }
+
   get swaggerEnabled(): boolean {
     return this.configService.get('SWAGGER_ENABLED', { infer: true });
   }
