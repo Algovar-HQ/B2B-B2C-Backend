@@ -796,7 +796,7 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
     expect(mineRes.body.id).toBe(storeId);
     expect(mineRes.body.my_role).toBe('seller_owner');
 
-    // 5. Invite store manager -> manager registers & verifies -> accepts invite -> cannot edit store or create another store
+    // 5. Invite store manager -> manager onboards in a single step -> cannot edit store or create another store
     await request(app!.getHttpServer())
       .post(`/api/v1/sellers/${storeId}/invitations`)
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -809,36 +809,17 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
     const inviteToken = dispatchedSellerInvites.get('manager@dhakasupply.com');
     expect(inviteToken).toBeTruthy();
 
-    const managerReg = await request(app!.getHttpServer())
-      .post('/api/v1/auth/register')
+    const managerOnboardRes = await request(app!.getHttpServer())
+      .post('/api/v1/sellers/invitations/onboard')
       .send({
-        email: 'manager@dhakasupply.com',
-        password: 'Password123!',
+        token: inviteToken,
         full_name: 'Store Manager',
-        account_type: 'seller',
+        password: 'Password123!',
       })
       .expect(201);
 
-    const managerToken = managerReg.body.tokens.access_token as string;
-
-    await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/request')
-      .set('Authorization', `Bearer ${managerToken}`)
-      .expect(200);
-
-    await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/confirm')
-      .set('Authorization', `Bearer ${managerToken}`)
-      .send({ code: dispatchedEmailOtps.get('manager@dhakasupply.com') })
-      .expect(200);
-
-    const acceptRes = await request(app!.getHttpServer())
-      .post('/api/v1/sellers/invitations/accept')
-      .set('Authorization', `Bearer ${managerToken}`)
-      .send({ token: inviteToken })
-      .expect(201);
-
-    expect(acceptRes.body.member.role_code).toBe('seller_manager');
+    const managerToken = managerOnboardRes.body.tokens.access_token as string;
+    expect(managerOnboardRes.body.member.role_code).toBe('seller_manager');
 
     // Manager can read store, cannot update store settings (403), and cannot create a 2nd store (409)
     await request(app!.getHttpServer())
@@ -969,7 +950,7 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
       })
       .expect(400);
 
-    // Inviting an already-registered email cannot use /onboard (409)
+    // Existing users cannot be invited as seller staff (409 CONFLICT)
     await request(app!.getHttpServer())
       .post(`/api/v1/sellers/${storeId}/invitations`)
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -977,18 +958,38 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         email: 'shopper@example.com',
         role_code: 'seller_staff',
       })
+      .expect(409);
+
+    // If an email registers after an invite was created, /onboard still blocks it (409)
+    await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/invitations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        email: 'late.register@example.com',
+        role_code: 'seller_staff',
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'late.register@example.com',
+        password: 'Password123!',
+        full_name: 'Late Register User',
+        account_type: 'customer',
+      })
       .expect(201);
 
     const existingPreviewRes = await request(app!.getHttpServer())
       .get('/api/v1/sellers/invitations/preview')
-      .query({ token: dispatchedSellerInvites.get('shopper@example.com') })
+      .query({ token: dispatchedSellerInvites.get('late.register@example.com') })
       .expect(200);
     expect(existingPreviewRes.body.account_exists).toBe(true);
 
     await request(app!.getHttpServer())
       .post('/api/v1/sellers/invitations/onboard')
       .send({
-        token: dispatchedSellerInvites.get('shopper@example.com'),
+        token: dispatchedSellerInvites.get('late.register@example.com'),
         full_name: 'Already Exists',
         password: 'StaffPassword123!',
       })

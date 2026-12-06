@@ -311,4 +311,44 @@ describe('SellersService', () => {
       code: ErrorCode.CONFLICT,
     });
   });
+
+  it('rejects creating a seller invitation when the target email already belongs to an existing user', async () => {
+    const tx = {
+      seller: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 10n,
+          storeName: 'Dhaka Supply Hub',
+        }),
+      },
+      user: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: 42n }),
+      },
+      invitation: {
+        create: jest.fn(),
+      },
+    };
+
+    const prisma = {
+      $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as unknown as PrismaService;
+
+    const sendInviteEmail = jest.fn(() => Promise.resolve());
+    const localEmailService = {
+      sendSellerInvitationEmail: sendInviteEmail,
+    } as unknown as EmailService;
+
+    const service = new SellersService(prisma, config, localEmailService, smsService);
+
+    await expect(
+      service.createInvitation('10', '1', {
+        email: 'existing@example.com',
+        role_code: 'seller_staff',
+        expires_in_hours: 72,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCode.CONFLICT,
+    });
+    expect(tx.invitation.create).not.toHaveBeenCalled();
+    expect(sendInviteEmail).not.toHaveBeenCalled();
+  });
 });

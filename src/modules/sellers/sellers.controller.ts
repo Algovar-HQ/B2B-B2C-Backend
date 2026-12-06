@@ -34,10 +34,6 @@ import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { AuthService } from '../auth/auth.service';
 import { AllowPlatformAdminSeller, SellerRoles } from './decorators/seller-access.decorator';
 import {
-  AcceptSellerInvitationDto,
-  type AcceptSellerInvitationInput,
-  AcceptSellerInvitationResponseDto,
-  acceptSellerInvitationSchema,
   CreateSellerDto,
   type CreateSellerInput,
   CreateSellerInvitationDto,
@@ -158,20 +154,6 @@ export class SellersController {
       result.tokens.refresh_token,
     );
     return result;
-  }
-
-  @Post('invitations/accept')
-  @ApiOperation({ summary: 'Accept a seller store invitation using its token (1 store per user)' })
-  @ApiBody({ type: AcceptSellerInvitationDto })
-  @ApiResponse({ status: 201, type: AcceptSellerInvitationResponseDto })
-  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
-  acceptInvitation(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body(new ZodValidationPipe(acceptSellerInvitationSchema)) body: AcceptSellerInvitationInput,
-  ): Promise<AcceptSellerInvitationResponseDto> {
-    return this.sellersService.acceptInvitation(user.id, body.token);
   }
 
   @Get(':id')

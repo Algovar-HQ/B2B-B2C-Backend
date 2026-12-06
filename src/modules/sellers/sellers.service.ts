@@ -18,7 +18,6 @@ import { encryptSecret } from '../auth/utils/crypto-secret.util';
 import { EmailService } from '../notifications/email.service';
 import { SmsService } from '../notifications/sms.service';
 import {
-  type AcceptSellerInvitationResponseDto,
   type CreateSellerInput,
   type CreateSellerInvitationInput,
   type CreateSellerPayoutMethodInput,
@@ -613,6 +612,28 @@ export class SellersService {
         });
       }
 
+      const existingConflict = await this.findUserByInviteTarget(
+        tx,
+        input.email ?? null,
+        input.phone ?? null,
+      );
+      if (existingConflict === 'email') {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message:
+            'A user with this email already exists. Seller staff invitations can only be sent to new accounts.',
+        });
+      }
+      if (existingConflict === 'phone') {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message:
+            'A user with this phone number already exists. Seller staff invitations can only be sent to new accounts.',
+        });
+      }
+
       const targetRole = await this.upsertSellerRoleTx(tx, input.role_code);
 
       const createdInvite = await tx.invitation.create({
@@ -844,74 +865,6 @@ export class SellersService {
       tokens: result.account.tokens,
       seller: this.toSellerDto(invitation.seller),
       member: this.toMemberDto(result.member),
-    };
-  }
-
-  async acceptInvitation(
-    rawUserId: string,
-    rawToken: string,
-  ): Promise<AcceptSellerInvitationResponseDto> {
-    const userId = this.parseId(rawUserId, 'user ID');
-    const now = new Date();
-
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        phone: true,
-        emailVerifiedAt: true,
-        phoneVerifiedAt: true,
-        isActive: true,
-      },
-    });
-
-    if (!user || !user.isActive) {
-      throw new AppException({
-        statusCode: HttpStatus.UNAUTHORIZED,
-        code: ErrorCode.UNAUTHORIZED,
-        message: 'User account is unavailable',
-      });
-    }
-
-    const invitation = await this.findValidSellerInvitationOrThrow(rawToken, now);
-
-    if (invitation.email) {
-      if (user.email?.toLowerCase() !== invitation.email.toLowerCase() || !user.emailVerifiedAt) {
-        throw new AppException({
-          statusCode: HttpStatus.FORBIDDEN,
-          code: ErrorCode.FORBIDDEN,
-          message: 'A verified email matching this invitation is required to accept',
-        });
-      }
-    }
-
-    if (invitation.phone) {
-      if (user.phone !== invitation.phone || !user.phoneVerifiedAt) {
-        throw new AppException({
-          statusCode: HttpStatus.FORBIDDEN,
-          code: ErrorCode.FORBIDDEN,
-          message: 'A verified phone number matching this invitation is required to accept',
-        });
-      }
-    }
-
-    const sellerId = invitation.sellerId;
-    const member = await this.prisma.$transaction((tx) =>
-      this.claimInvitationAndCreateMemberTx(tx, invitation, userId, now),
-    );
-
-    await this.auditLog?.record({
-      actorUserId: userId,
-      action: 'SELLER_INVITATION_ACCEPTED',
-      entityType: 'invitation',
-      entityId: invitation.id.toString(),
-      newValues: { seller_id: sellerId.toString(), role_code: invitation.role.code },
-    });
-
-    return {
-      seller: this.toSellerDto(invitation.seller),
-      member: this.toMemberDto(member),
     };
   }
 

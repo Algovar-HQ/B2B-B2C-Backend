@@ -283,19 +283,11 @@ export class CreateSellerInvitationDto {
   expires_in_hours?: number;
 }
 
-export const acceptSellerInvitationSchema = z.object({
+export const previewSellerInvitationQuerySchema = z.object({
   token: z.string().trim().min(16, 'Invalid invitation token').max(256),
 });
 
-export const previewSellerInvitationQuerySchema = acceptSellerInvitationSchema;
 export type PreviewSellerInvitationQuery = z.infer<typeof previewSellerInvitationQuerySchema>;
-
-export type AcceptSellerInvitationInput = z.infer<typeof acceptSellerInvitationSchema>;
-
-export class AcceptSellerInvitationDto {
-  @ApiProperty({ example: 'd41d8cd98f00b204e9800998ecf8427e...' })
-  token!: string;
-}
 
 export const onboardSellerInvitationSchema = z.object({
   token: z.string().trim().min(16, 'Invalid invitation token').max(256),
@@ -574,14 +566,6 @@ export class SellerInvitationPreviewDto {
 
   @ApiProperty()
   expires_at!: string;
-}
-
-export class AcceptSellerInvitationResponseDto {
-  @ApiProperty({ type: SellerDto })
-  seller!: SellerDto;
-
-  @ApiProperty({ type: SellerMemberDto })
-  member!: SellerMemberDto;
 }
 
 export class OnboardSellerInvitationResponseDto {
