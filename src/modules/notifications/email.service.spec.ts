@@ -9,7 +9,6 @@ describe('EmailService', () => {
       isProduction: false,
       frontendUrl: 'https://app.tradehub.example/',
       sellerInvitePath: '/sellers/invitations/onboard',
-      orgInvitePath: '/organizations/invitations/accept',
       smtpUser: undefined,
       smtpPass: undefined,
     } as unknown as AppConfigService;

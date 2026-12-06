@@ -642,7 +642,6 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
       dispatchedEmailOtps.set(to, code);
       return Promise.resolve();
     }),
-    sendOrganizationInvitationEmail: jest.fn(() => Promise.resolve()),
     sendSellerInvitationEmail: jest.fn((to: string, _store: string, token: string) => {
       dispatchedSellerInvites.set(to, token);
       return Promise.resolve();
@@ -651,7 +650,6 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
 
   const smsMock = {
     sendOtpSms: jest.fn(() => Promise.resolve()),
-    sendOrganizationInvitationSms: jest.fn(() => Promise.resolve()),
     sendSellerInvitationSms: jest.fn(() => Promise.resolve()),
   };
 

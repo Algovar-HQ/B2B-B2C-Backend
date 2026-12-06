@@ -1,0 +1,262 @@
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { type Company, Prisma } from '@prisma/client';
+import { AppException } from '../../common/errors/app.exception';
+import { ErrorCode } from '../../common/errors/error-codes';
+import { type AuthenticatedUser } from '../../common/types/auth-user.type';
+import { PrismaService } from '../../database/prisma.service';
+import { AuditLogService } from '../audit/audit-log.service';
+import {
+  type CompanyDto,
+  type CreateCompanyInput,
+  type UpdateCompanyInput,
+  type VerifyCompanyInput,
+} from './dto/company.dto';
+
+const PLATFORM_ADMIN_ROLES = new Set(['super_admin', 'platform_admin']);
+
+@Injectable()
+export class CompaniesService {
+  private readonly logger = new Logger(CompaniesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly auditLog?: AuditLogService,
+  ) {}
+
+  parseId(rawId: string, label = 'ID'): bigint {
+    if (!/^\d+$/.test(rawId)) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: `Invalid ${label} format`,
+      });
+    }
+    return BigInt(rawId);
+  }
+
+  async createCompany(rawUserId: string, input: CreateCompanyInput): Promise<CompanyDto> {
+    const userId = this.parseId(rawUserId, 'user ID');
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        isActive: true,
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'User account is unavailable',
+      });
+    }
+
+    if (!user.emailVerifiedAt && !user.phoneVerifiedAt) {
+      throw new AppException({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: ErrorCode.FORBIDDEN,
+        message: 'Verify your email or phone number before creating a company',
+      });
+    }
+
+    const existing = await this.prisma.company.findUnique({
+      where: { createdByUserId: userId },
+      select: { id: true },
+    });
+
+    if (existing) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+        message: 'User already owns a company',
+      });
+    }
+
+    let created: Company;
+    try {
+      created = await this.prisma.company.create({
+        data: {
+          legalName: input.legal_name,
+          tradingName: input.trading_name ?? null,
+          taxId: input.tax_id ?? null,
+          vatNumber: input.vat_number ?? null,
+          tradeLicenseNumber: input.trade_license_number ?? null,
+          email: input.email ?? null,
+          phone: input.phone ?? null,
+          createdByUserId: userId,
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'User already owns a company',
+        });
+      }
+      throw error;
+    }
+
+    await this.auditLog?.record({
+      actorUserId: userId,
+      action: 'COMPANY_CREATED',
+      entityType: 'company',
+      entityId: created.id.toString(),
+      newValues: { legal_name: created.legalName },
+    });
+
+    this.logger.log(`Created company ${created.id.toString()} by user ${rawUserId}`);
+    return this.toCompanyDto(created);
+  }
+
+  async getMyCompany(rawUserId: string): Promise<CompanyDto> {
+    const userId = this.parseId(rawUserId, 'user ID');
+    const company = await this.prisma.company.findUnique({
+      where: { createdByUserId: userId },
+    });
+
+    if (!company) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'Company not found',
+      });
+    }
+
+    return this.toCompanyDto(company);
+  }
+
+  async getCompany(rawCompanyId: string, actor: AuthenticatedUser): Promise<CompanyDto> {
+    const company = await this.findCompanyOrThrow(rawCompanyId);
+    this.assertAccess(company, actor, true);
+    return this.toCompanyDto(company);
+  }
+
+  async updateCompany(
+    rawCompanyId: string,
+    actor: AuthenticatedUser,
+    input: UpdateCompanyInput,
+  ): Promise<CompanyDto> {
+    const company = await this.findCompanyOrThrow(rawCompanyId);
+    this.assertAccess(company, actor, false);
+
+    const actorId = this.parseId(actor.id, 'user ID');
+    const updated = await this.prisma.company.update({
+      where: { id: company.id },
+      data: {
+        ...(input.legal_name !== undefined ? { legalName: input.legal_name } : {}),
+        ...(input.trading_name !== undefined ? { tradingName: input.trading_name } : {}),
+        ...(input.tax_id !== undefined ? { taxId: input.tax_id } : {}),
+        ...(input.vat_number !== undefined ? { vatNumber: input.vat_number } : {}),
+        ...(input.trade_license_number !== undefined
+          ? { tradeLicenseNumber: input.trade_license_number }
+          : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      },
+    });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'COMPANY_UPDATED',
+      entityType: 'company',
+      entityId: rawCompanyId,
+    });
+
+    return this.toCompanyDto(updated);
+  }
+
+  async verifyCompany(
+    rawCompanyId: string,
+    rawAdminId: string,
+    input: VerifyCompanyInput,
+  ): Promise<CompanyDto> {
+    const company = await this.findCompanyOrThrow(rawCompanyId);
+    const adminId = this.parseId(rawAdminId, 'user ID');
+
+    const now = new Date();
+    const updated = await this.prisma.company.update({
+      where: { id: company.id },
+      data: {
+        verificationStatus: input.decision,
+        verifiedByUserId: adminId,
+        verifiedAt: input.decision === 'verified' ? now : null,
+        rejectionReason: input.decision === 'rejected' ? (input.rejection_reason ?? null) : null,
+        ...(input.is_tax_exempt !== undefined ? { isTaxExempt: input.is_tax_exempt } : {}),
+      },
+    });
+
+    await this.auditLog?.record({
+      actorUserId: adminId,
+      action: input.decision === 'verified' ? 'COMPANY_VERIFIED' : 'COMPANY_VERIFICATION_REJECTED',
+      entityType: 'company',
+      entityId: rawCompanyId,
+      newValues: { decision: input.decision },
+    });
+
+    this.logger.log(`Company ${rawCompanyId} marked ${input.decision} by admin ${rawAdminId}`);
+    return this.toCompanyDto(updated);
+  }
+
+  private async findCompanyOrThrow(rawCompanyId: string): Promise<Company> {
+    const companyId = this.parseId(rawCompanyId, 'company ID');
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+    });
+
+    if (!company) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'Company not found',
+      });
+    }
+
+    return company;
+  }
+
+  private assertAccess(
+    company: Company,
+    actor: AuthenticatedUser,
+    allowPlatformAdmin: boolean,
+  ): void {
+    const isPlatformAdmin =
+      allowPlatformAdmin && actor.roles.some((role) => PLATFORM_ADMIN_ROLES.has(role));
+    if (isPlatformAdmin) {
+      return;
+    }
+
+    const actorId = this.parseId(actor.id, 'user ID');
+    if (company.createdByUserId !== actorId) {
+      throw new AppException({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: ErrorCode.FORBIDDEN,
+        message: 'You do not have permission to access this company',
+      });
+    }
+  }
+
+  private toCompanyDto(company: Company): CompanyDto {
+    return {
+      id: company.id.toString(),
+      legal_name: company.legalName,
+      trading_name: company.tradingName,
+      tax_id: company.taxId,
+      vat_number: company.vatNumber,
+      trade_license_number: company.tradeLicenseNumber,
+      email: company.email,
+      phone: company.phone,
+      is_tax_exempt: company.isTaxExempt,
+      verification_status: company.verificationStatus,
+      rejection_reason: company.rejectionReason,
+      verified_at: company.verifiedAt ? company.verifiedAt.toISOString() : null,
+      created_by_user_id: company.createdByUserId.toString(),
+      created_at: company.createdAt.toISOString(),
+      updated_at: company.updatedAt.toISOString(),
+    };
+  }
+}

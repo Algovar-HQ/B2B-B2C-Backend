@@ -84,23 +84,6 @@ export class EmailService {
     await this.sendMail({ to, subject, text, html });
   }
 
-  async sendOrganizationInvitationEmail(
-    to: string,
-    organizationName: string,
-    token: string,
-    expiresInHours: number,
-  ): Promise<void> {
-    await this.sendEntityInvitationEmail({
-      to,
-      entityName: organizationName,
-      entityLabel: 'organization',
-      token,
-      expiresInHours,
-      invitePath: this.config.orgInvitePath ?? '/organizations/invitations/accept',
-      ctaLabel: 'Accept Invitation',
-    });
-  }
-
   async sendSellerInvitationEmail(
     to: string,
     storeName: string,

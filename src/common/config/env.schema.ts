@@ -44,12 +44,6 @@ export const envSchema = z
       .min(1)
       .default('/sellers/invitations/onboard')
       .transform((val) => (val.startsWith('/') ? val : `/${val}`)),
-    ORG_INVITE_PATH: z
-      .string()
-      .trim()
-      .min(1)
-      .default('/organizations/invitations/accept')
-      .transform((val) => (val.startsWith('/') ? val : `/${val}`)),
     SWAGGER_ENABLED: booleanStringSchema.optional(),
     SWAGGER_PATH: z
       .string()

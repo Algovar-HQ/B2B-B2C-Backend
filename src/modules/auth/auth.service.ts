@@ -1552,7 +1552,7 @@ export class AuthService {
   } {
     switch (accountType) {
       case 'b2b_buyer':
-        return { roleScope: 'organization', roleCode: 'b2b_buyer', roleName: 'B2B Buyer' };
+        return { roleScope: 'company', roleCode: 'b2b_buyer', roleName: 'B2B Buyer' };
       case 'seller':
         return { roleScope: 'seller', roleCode: 'seller', roleName: 'Seller' };
       default:

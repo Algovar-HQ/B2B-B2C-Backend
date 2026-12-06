@@ -278,7 +278,7 @@ export class UsersService {
   async assignRoles(
     rawUserId: string,
     roleCodes: string[],
-    scope?: 'platform' | 'organization' | 'seller' | 'customer',
+    scope?: 'platform' | 'company' | 'seller' | 'customer',
   ): Promise<UserProfileDto> {
     const userId = this.parseUserId(rawUserId);
     const uniqueCodes = Array.from(new Set(roleCodes));

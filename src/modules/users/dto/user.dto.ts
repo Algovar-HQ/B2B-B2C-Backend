@@ -42,7 +42,7 @@ export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
 
 export const assignRolesSchema = z.object({
   roles: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
-  scope: z.enum(['platform', 'organization', 'seller', 'customer']).optional(),
+  scope: z.enum(['platform', 'company', 'seller', 'customer']).optional(),
 });
 
 export type AssignRolesInput = z.infer<typeof assignRolesSchema>;
@@ -53,9 +53,9 @@ export class AssignRolesDto {
 
   @ApiPropertyOptional({
     example: 'platform',
-    enum: ['platform', 'organization', 'seller', 'customer'],
+    enum: ['platform', 'company', 'seller', 'customer'],
   })
-  scope?: 'platform' | 'organization' | 'seller' | 'customer';
+  scope?: 'platform' | 'company' | 'seller' | 'customer';
 }
 
 export const updateUserStatusSchema = z.object({

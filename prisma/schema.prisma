@@ -38,9 +38,8 @@ model User {
   auditLogs              AuditLog[]
   platformStaff          PlatformStaff?
   userRoles              UserRole[]
-  createdOrganizations   Organization[]       @relation("OrganizationCreator")
-  verifiedOrganizations  Organization[]       @relation("OrganizationVerifier")
-  organizationMembers    OrganizationMember[]
+  createdCompany               Company?             @relation("CompanyCreator")
+  verifiedCompanies            Company[]            @relation("CompanyVerifier")
   sentInvitations              Invitation[]         @relation("InvitationSender")
   acceptedInvitations          Invitation[]         @relation("InvitationAcceptor")
   createdSeller                Seller?              @relation("SellerCreator")
@@ -93,9 +92,9 @@ model AuditLog {
   action         String
   entityType     String   @map("entity_type")
   entityId       String   @map("entity_id")
-  sellerId       BigInt?  @map("seller_id")
-  organizationId BigInt?  @map("organization_id")
-  oldValues      Json?    @map("old_values")
+  sellerId    BigInt? @map("seller_id")
+  companyId   BigInt? @map("company_id")
+  oldValues   Json?   @map("old_values")
   newValues      Json?    @map("new_values")
   ipAddress      String?  @map("ip_address")
   userAgent      String?  @map("user_agent")
@@ -141,12 +140,11 @@ model Role {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  rolePermissions     RolePermission[]
-  platformStaff       PlatformStaff[]
-  userRoles           UserRole[]
-  organizationMembers OrganizationMember[]
-  sellerMembers       SellerMember[]
-  invitations         Invitation[]
+  rolePermissions RolePermission[]
+  platformStaff   PlatformStaff[]
+  userRoles       UserRole[]
+  sellerMembers   SellerMember[]
+  invitations     Invitation[]
 
   @@unique([scope, code])
   @@map("roles")
@@ -200,7 +198,7 @@ model PlatformStaff {
   @@map("platform_staff")
 }
 
-model Organization {
+model Company {
   id                 BigInt    @id @default(autoincrement())
   legalName          String    @map("legal_name")
   tradingName        String?   @map("trading_name")
@@ -214,74 +212,24 @@ model Organization {
   rejectionReason    String?   @map("rejection_reason")
   verifiedByUserId   BigInt?   @map("verified_by_user_id")
   verifiedAt         DateTime? @map("verified_at")
-  createdByUserId    BigInt    @map("created_by_user_id")
+  createdByUserId    BigInt    @unique @map("created_by_user_id")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  createdBy   User                 @relation("OrganizationCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  verifiedBy  User?                @relation("OrganizationVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  branches    OrganizationBranch[]
-  members     OrganizationMember[]
-  invitations Invitation[]
+  createdBy  User  @relation("CompanyCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  verifiedBy User? @relation("CompanyVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
-  @@index([createdByUserId])
   @@index([verificationStatus])
-  @@map("organizations")
-}
-
-model OrganizationBranch {
-  id             BigInt   @id @default(autoincrement())
-  organizationId BigInt   @map("organization_id")
-  name           String
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-
-  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  members      OrganizationMember[]
-  invitations  Invitation[]
-
-  @@unique([organizationId, name])
-  @@index([organizationId])
-  @@map("organization_branches")
-}
-
-model OrganizationMember {
-  id             BigInt    @id @default(autoincrement())
-  organizationId BigInt    @map("organization_id")
-  userId         BigInt    @map("user_id")
-  roleId         BigInt    @map("role_id")
-  roleScope      String    @default("organization") @map("role_scope")
-  branchId       BigInt?   @map("branch_id")
-  spendingLimit  Decimal?  @map("spending_limit") @db.Decimal(14, 2)
-  status         String    @default("active")
-  joinedAt       DateTime  @default(now()) @map("joined_at")
-  removedAt      DateTime? @map("removed_at")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
-
-  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  role         Role                @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  branch       OrganizationBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-
-  @@unique([organizationId, userId])
-  @@index([userId])
-  @@index([roleId])
-  @@index([branchId])
-  @@map("organization_members")
+  @@map("companies")
 }
 
 model Invitation {
   id               BigInt    @id @default(autoincrement())
-  organizationId   BigInt?   @map("organization_id")
-  sellerId         BigInt?   @map("seller_id")
-  branchId         BigInt?   @map("branch_id")
+  sellerId         BigInt    @map("seller_id")
   roleId           BigInt    @map("role_id")
-  roleScope        String    @map("role_scope")
+  roleScope        String    @default("seller") @map("role_scope")
   email            String?
   phone            String?
-  spendingLimit    Decimal?  @map("spending_limit") @db.Decimal(14, 2)
   tokenHash        String    @unique @map("token_hash")
   invitedByUserId  BigInt?   @map("invited_by_user_id")
   acceptedByUserId BigInt?   @map("accepted_by_user_id")
@@ -291,14 +239,11 @@ model Invitation {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  organization Organization?       @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  seller       Seller?             @relation(fields: [sellerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  branch       OrganizationBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  role         Role                @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  invitedBy    User?               @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  acceptedBy   User?               @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  seller     Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  invitedBy  User?  @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  acceptedBy User?  @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
-  @@index([organizationId])
   @@index([sellerId])
   @@index([email])
   @@index([phone])

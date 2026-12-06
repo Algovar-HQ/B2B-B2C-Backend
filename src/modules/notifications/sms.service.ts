@@ -51,15 +51,6 @@ export class SmsService {
     this.logger.log(`Sent SMS OTP via webhook provider (ending=${phone.slice(-4)})`);
   }
 
-  async sendOrganizationInvitationSms(
-    phone: string,
-    organizationName: string,
-    token: string,
-    expiresInHours: number,
-  ): Promise<void> {
-    await this.sendInvitationSms(phone, organizationName, token, expiresInHours);
-  }
-
   async sendSellerInvitationSms(
     phone: string,
     storeName: string,

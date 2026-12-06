@@ -39,15 +39,12 @@ interface MockUser {
   permissions: string[];
 }
 
-function createOrgTestPrismaMock() {
+function createCompanyTestPrismaMock() {
   let userSeq = 1n;
   let sessionSeq = 1n;
   let roleSeq = 1n;
   let otpSeq = 1n;
-  let orgSeq = 1n;
-  let branchSeq = 1n;
-  let memberSeq = 1n;
-  let inviteSeq = 1n;
+  let companySeq = 1n;
 
   const users: MockUser[] = [];
   const sessions: Array<Record<string, unknown>> = [];
@@ -65,8 +62,8 @@ function createOrgTestPrismaMock() {
       code: 'platform_admin',
       name: 'Platform Admin',
       rolePermissions: [
-        { permission: { code: 'org:read' } },
-        { permission: { code: 'org:write' } },
+        { permission: { code: 'company:read' } },
+        { permission: { code: 'company:write' } },
       ],
     },
     {
@@ -78,16 +75,16 @@ function createOrgTestPrismaMock() {
     },
     {
       id: roleSeq++,
-      scope: 'organization',
+      scope: 'company',
       code: 'b2b_buyer',
       name: 'B2B Buyer',
-      rolePermissions: [{ permission: { code: 'org:read' } }],
+      rolePermissions: [
+        { permission: { code: 'company:read' } },
+        { permission: { code: 'company:write' } },
+      ],
     },
   ];
-  const organizations: Array<Record<string, unknown>> = [];
-  const branches: Array<Record<string, unknown>> = [];
-  const members: Array<Record<string, unknown>> = [];
-  const invitations: Array<Record<string, unknown>> = [];
+  const companies: Array<Record<string, unknown>> = [];
 
   const buildUserWithAccess = (u: MockUser) => ({
     ...u,
@@ -96,7 +93,7 @@ function createOrgTestPrismaMock() {
       roleId: BigInt(idx + 1),
       role: {
         id: BigInt(idx + 1),
-        scope: code === 'platform_admin' ? 'platform' : 'organization',
+        scope: code === 'platform_admin' ? 'platform' : 'company',
         code,
         name: code,
         description: null,
@@ -299,14 +296,19 @@ function createOrgTestPrismaMock() {
         },
       ),
     },
-    organization: {
-      findUnique: jest.fn(({ where }: { where: { id: bigint } }) =>
-        Promise.resolve(organizations.find((o) => o.id === where.id) ?? null),
-      ),
+    company: {
+      findUnique: jest.fn(({ where }: { where: { id?: bigint; createdByUserId?: bigint } }) => {
+        const found = companies.find(
+          (c) =>
+            (where.id !== undefined && c.id === where.id) ||
+            (where.createdByUserId !== undefined && c.createdByUserId === where.createdByUserId),
+        );
+        return Promise.resolve(found ?? null);
+      }),
       create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         const now = new Date();
         const created = {
-          id: orgSeq++,
+          id: companySeq++,
           legalName: data.legalName,
           tradingName: data.tradingName ?? null,
           taxId: data.taxId ?? null,
@@ -323,216 +325,42 @@ function createOrgTestPrismaMock() {
           createdAt: now,
           updatedAt: now,
         };
-        organizations.push(created);
+        companies.push(created);
         return Promise.resolve(created);
       }),
       update: jest.fn(
         ({ where, data }: { where: { id: bigint }; data: Record<string, unknown> }) => {
-          const found = organizations.find((o) => o.id === where.id);
-          if (!found) return Promise.reject(new Error('Org not found'));
+          const found = companies.find((c) => c.id === where.id);
+          if (!found) return Promise.reject(new Error('Company not found'));
           Object.assign(found, data, { updatedAt: new Date() });
           return Promise.resolve(found);
-        },
-      ),
-    },
-    organizationBranch: {
-      findUnique: jest.fn(
-        ({
-          where,
-        }: {
-          where: { id?: bigint; organizationId_name?: { organizationId: bigint; name: string } };
-        }) => {
-          const found = branches.find(
-            (b) =>
-              (where.id !== undefined && b.id === where.id) ||
-              (where.organizationId_name !== undefined &&
-                b.organizationId === where.organizationId_name.organizationId &&
-                b.name === where.organizationId_name.name),
-          );
-          return Promise.resolve(found ?? null);
-        },
-      ),
-      findMany: jest.fn(({ where }: { where: { organizationId: bigint } }) =>
-        Promise.resolve(branches.filter((b) => b.organizationId === where.organizationId)),
-      ),
-      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
-        const now = new Date();
-        const created = {
-          id: branchSeq++,
-          organizationId: data.organizationId,
-          name: data.name,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
-        };
-        branches.push(created);
-        return Promise.resolve(created);
-      }),
-      update: jest.fn(
-        ({ where, data }: { where: { id: bigint }; data: Record<string, unknown> }) => {
-          const found = branches.find((b) => b.id === where.id);
-          if (!found) return Promise.reject(new Error('Branch not found'));
-          Object.assign(found, data, { updatedAt: new Date() });
-          return Promise.resolve(found);
-        },
-      ),
-    },
-    organizationMember: {
-      findUnique: jest.fn(
-        ({
-          where,
-        }: {
-          where: {
-            id?: bigint;
-            organizationId_userId?: { organizationId: bigint; userId: bigint };
-          };
-        }) => {
-          const found = members.find(
-            (m) =>
-              (where.id !== undefined && m.id === where.id) ||
-              (where.organizationId_userId !== undefined &&
-                m.organizationId === where.organizationId_userId.organizationId &&
-                m.userId === where.organizationId_userId.userId),
-          );
-          if (!found) return Promise.resolve(null);
-          return Promise.resolve({
-            ...found,
-            user: users.find((u) => u.id === found.userId),
-            role: roles.find((r) => r.id === found.roleId),
-          });
-        },
-      ),
-      findMany: jest.fn(({ where }: { where: { userId?: bigint; organizationId?: bigint } }) =>
-        Promise.resolve(
-          members
-            .filter(
-              (m) =>
-                (where.userId === undefined || m.userId === where.userId) &&
-                (where.organizationId === undefined || m.organizationId === where.organizationId),
-            )
-            .map((m) => ({
-              ...m,
-              organization: organizations.find((o) => o.id === m.organizationId),
-              user: users.find((u) => u.id === m.userId),
-              role: roles.find((r) => r.id === m.roleId),
-            })),
-        ),
-      ),
-      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
-        const now = new Date();
-        const created = {
-          id: memberSeq++,
-          organizationId: data.organizationId,
-          userId: data.userId,
-          roleId: data.roleId,
-          roleScope: data.roleScope ?? 'organization',
-          branchId: data.branchId ?? null,
-          spendingLimit: data.spendingLimit ?? null,
-          status: data.status ?? 'active',
-          joinedAt: now,
-          removedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        };
-        members.push(created);
-        return Promise.resolve({
-          ...created,
-          user: users.find((u) => u.id === created.userId),
-          role: roles.find((r) => r.id === created.roleId),
-        });
-      }),
-      update: jest.fn(
-        ({ where, data }: { where: { id: bigint }; data: Record<string, unknown> }) => {
-          const found = members.find((m) => m.id === where.id);
-          if (!found) return Promise.reject(new Error('Member not found'));
-          Object.assign(found, data, { updatedAt: new Date() });
-          return Promise.resolve({
-            ...found,
-            user: users.find((u) => u.id === found.userId),
-            role: roles.find((r) => r.id === found.roleId),
-          });
-        },
-      ),
-      count: jest.fn(({ where }: { where: { organizationId: bigint; id: { not: bigint } } }) => {
-        const count = members.filter((m) => {
-          const role = roles.find((r) => r.id === m.roleId);
-          return (
-            m.organizationId === where.organizationId &&
-            m.id !== where.id.not &&
-            m.status === 'active' &&
-            role?.code === 'org_admin'
-          );
-        }).length;
-        return Promise.resolve(count);
-      }),
-    },
-    invitation: {
-      findUnique: jest.fn(({ where }: { where: { id?: bigint; tokenHash?: string } }) => {
-        const found = invitations.find(
-          (i) =>
-            (where.id !== undefined && i.id === where.id) ||
-            (where.tokenHash !== undefined && i.tokenHash === where.tokenHash),
-        );
-        if (!found) return Promise.resolve(null);
-        return Promise.resolve({
-          ...found,
-          organization: organizations.find((o) => o.id === found.organizationId),
-          role: roles.find((r) => r.id === found.roleId),
-        });
-      }),
-      findMany: jest.fn(({ where }: { where: { organizationId: bigint } }) =>
-        Promise.resolve(
-          invitations
-            .filter((i) => i.organizationId === where.organizationId)
-            .map((i) => ({ ...i, role: roles.find((r) => r.id === i.roleId) })),
-        ),
-      ),
-      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
-        const created = {
-          id: inviteSeq++,
-          ...data,
-          acceptedAt: null,
-          acceptedByUserId: null,
-          revokedAt: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        invitations.push(created);
-        return Promise.resolve(created);
-      }),
-      updateMany: jest.fn(
-        ({ where, data }: { where: { id: bigint }; data: Record<string, unknown> }) => {
-          const found = invitations.find((i) => i.id === where.id && i.acceptedAt === null);
-          if (!found) return Promise.resolve({ count: 0 });
-          Object.assign(found, data);
-          return Promise.resolve({ count: 1 });
         },
       ),
     },
     auditLog: {
-      create: jest.fn(({ data }: { data: Record<string, unknown> }) => Promise.resolve(data)),
+      create: jest.fn(() => Promise.resolve({ id: 1n })),
     },
-    $transaction: jest.fn((arg: unknown) => {
+    $transaction: jest.fn(async (arg: unknown) => {
       if (typeof arg === 'function') {
         return (arg as (tx: unknown) => Promise<unknown>)(client);
       }
-      return Promise.resolve(arg);
+      return Promise.all(arg as Promise<unknown>[]);
     }),
     seedAdmin: async () => {
-      const passwordHash = await argon2.hash('AdminPass123!', { type: argon2.argon2id });
+      const adminHash = await argon2.hash('AdminPass123!', { type: argon2.argon2id });
       const admin: MockUser = {
         id: userSeq++,
         email: 'admin@example.com',
         phone: null,
         emailVerifiedAt: new Date(),
         phoneVerifiedAt: null,
-        passwordHash,
+        passwordHash: adminHash,
         fullName: 'Platform Admin',
         avatarUrl: null,
         locale: 'en',
         mfaEnabled: false,
         mfaSecret: null,
-        referralCode: 'USR-ADMIN01',
+        referralCode: null,
         referredByUserId: null,
         marketingOptIn: false,
         termsAcceptedAt: new Date(),
@@ -544,7 +372,7 @@ function createOrgTestPrismaMock() {
         createdAt: new Date(),
         updatedAt: new Date(),
         roles: ['platform_admin'],
-        permissions: ['org:read', 'org:write'],
+        permissions: ['company:read', 'company:write'],
       };
       users.push(admin);
     },
@@ -553,11 +381,10 @@ function createOrgTestPrismaMock() {
   return client;
 }
 
-describe('Organizations Two-Step B2B Onboarding (e2e)', () => {
+describe('Companies B2B Onboarding (e2e)', () => {
   let app: INestApplication<App> | undefined;
-  const prismaMock = createOrgTestPrismaMock();
+  const prismaMock = createCompanyTestPrismaMock();
   const dispatchedEmailOtps = new Map<string, string>();
-  const dispatchedInvites = new Map<string, string>();
 
   const emailMock = {
     isConfigured: () => true,
@@ -566,15 +393,12 @@ describe('Organizations Two-Step B2B Onboarding (e2e)', () => {
       dispatchedEmailOtps.set(to, code);
       return Promise.resolve();
     }),
-    sendOrganizationInvitationEmail: jest.fn((to: string, _org: string, token: string) => {
-      dispatchedInvites.set(to, token);
-      return Promise.resolve();
-    }),
+    sendSellerInvitationEmail: jest.fn(() => Promise.resolve()),
   };
 
   const smsMock = {
     sendOtpSms: jest.fn(() => Promise.resolve()),
-    sendOrganizationInvitationSms: jest.fn(() => Promise.resolve()),
+    sendSellerInvitationSms: jest.fn(() => Promise.resolve()),
   };
 
   const redisStore = new Map<string, string>();
@@ -627,8 +451,8 @@ describe('Organizations Two-Step B2B Onboarding (e2e)', () => {
     }
   });
 
-  it('requires verified email/phone, supports multiple orgs per b2b_buyer, isolates tenants, and supports invites', async () => {
-    // 1. B2C customer cannot create an organization (403)
+  it('requires verified email/phone, enforces 1 company per user, isolates owners, and supports admin KYB verification', async () => {
+    // 1. B2C customer cannot create a company (403)
     const custReg = await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
@@ -640,12 +464,12 @@ describe('Organizations Two-Step B2B Onboarding (e2e)', () => {
       .expect(201);
 
     await request(app!.getHttpServer())
-      .post('/api/v1/organizations')
+      .post('/api/v1/companies')
       .set('Authorization', `Bearer ${custReg.body.tokens.access_token}`)
-      .send({ legal_name: 'Blocked Retail Org' })
+      .send({ legal_name: 'Blocked Retail Co' })
       .expect(403);
 
-    // 2. Unverified b2b_buyer cannot create an organization (403)
+    // 2. Unverified b2b_buyer cannot create a company (403)
     const buyerReg = await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
@@ -659,13 +483,13 @@ describe('Organizations Two-Step B2B Onboarding (e2e)', () => {
     const ownerToken = buyerReg.body.tokens.access_token as string;
 
     const unverifiedRes = await request(app!.getHttpServer())
-      .post('/api/v1/organizations')
+      .post('/api/v1/companies')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ legal_name: 'Apex Ltd' })
       .expect(403);
     expect(unverifiedRes.body.error.message).toContain('Verify your email or phone');
 
-    // 3. Verify email via Google SMTP OTP flow
+    // 3. Verify email via OTP flow
     await request(app!.getHttpServer())
       .post('/api/v1/auth/verify-email/request')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -677,112 +501,72 @@ describe('Organizations Two-Step B2B Onboarding (e2e)', () => {
       .send({ code: dispatchedEmailOtps.get('owner@apex.com') })
       .expect(200);
 
-    // 4. Verified b2b_buyer creates TWO organizations (multiple orgs allowed)
-    const org1Res = await request(app!.getHttpServer())
-      .post('/api/v1/organizations')
+    // 4. Verified b2b_buyer creates ONE company, and second creation is rejected (409)
+    const companyRes = await request(app!.getHttpServer())
+      .post('/api/v1/companies')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({
         legal_name: 'Apex Industrial Ltd.',
         trading_name: 'Apex Industrial',
-        branch_name: 'Dhaka HQ',
       })
       .expect(201);
 
-    const org2Res = await request(app!.getHttpServer())
-      .post('/api/v1/organizations')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ legal_name: 'Apex Logistics Ltd.' })
-      .expect(201);
-
-    const mineRes = await request(app!.getHttpServer())
-      .get('/api/v1/organizations/mine')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .expect(200);
-
-    expect(mineRes.body).toHaveLength(2);
-    expect(mineRes.body[0].my_role).toBe('org_admin');
-
-    const org1Id = org1Res.body.id as string;
-    const org2Id = org2Res.body.id as string;
-
-    // 5. Invite teammate to Org 1 -> teammate registers & verifies email -> accepts invite
-    const branchesRes = await request(app!.getHttpServer())
-      .get(`/api/v1/organizations/${org1Id}/branches`)
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .expect(200);
-    const branchId = branchesRes.body[0].id as string;
+    expect(companyRes.body.verification_status).toBe('pending');
+    const companyId = companyRes.body.id as string;
 
     await request(app!.getHttpServer())
-      .post(`/api/v1/organizations/${org1Id}/invitations`)
+      .post('/api/v1/companies')
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({
-        email: 'approver@apex.com',
-        role_code: 'b2b_approver',
-        branch_id: branchId,
-        spending_limit: '100000.00',
-      })
-      .expect(201);
+      .send({ legal_name: 'Second Company Ltd.' })
+      .expect(409);
 
-    const inviteToken = dispatchedInvites.get('approver@apex.com');
-    expect(inviteToken).toBeTruthy();
+    const meRes = await request(app!.getHttpServer())
+      .get('/api/v1/companies/me')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
 
-    const teammateReg = await request(app!.getHttpServer())
+    expect(meRes.body.id).toBe(companyId);
+
+    // 5. Another buyer cannot view or update someone else's company (403)
+    const otherBuyerReg = await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
-        email: 'approver@apex.com',
+        email: 'other@apex.com',
         password: 'Password123!',
-        full_name: 'Apex Approver',
+        full_name: 'Other Buyer',
         account_type: 'b2b_buyer',
       })
       .expect(201);
 
-    const teammateToken = teammateReg.body.tokens.access_token as string;
+    const otherToken = otherBuyerReg.body.tokens.access_token as string;
 
     await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/request')
-      .set('Authorization', `Bearer ${teammateToken}`)
-      .expect(200);
+      .get(`/api/v1/companies/${companyId}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(403);
 
     await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/confirm')
-      .set('Authorization', `Bearer ${teammateToken}`)
-      .send({ code: dispatchedEmailOtps.get('approver@apex.com') })
-      .expect(200);
-
-    const acceptRes = await request(app!.getHttpServer())
-      .post('/api/v1/organizations/invitations/accept')
-      .set('Authorization', `Bearer ${teammateToken}`)
-      .send({ token: inviteToken })
-      .expect(201);
-
-    expect(acceptRes.body.member.role_code).toBe('b2b_approver');
-    expect(acceptRes.body.member.branch_id).toBe(branchId);
-
-    // 6. Cross-tenant & org-role isolation: teammate can view Org 1, cannot edit Org 1, cannot view Org 2
-    await request(app!.getHttpServer())
-      .get(`/api/v1/organizations/${org1Id}`)
-      .set('Authorization', `Bearer ${teammateToken}`)
-      .expect(200);
-
-    await request(app!.getHttpServer())
-      .patch(`/api/v1/organizations/${org1Id}`)
-      .set('Authorization', `Bearer ${teammateToken}`)
+      .patch(`/api/v1/companies/${companyId}`)
+      .set('Authorization', `Bearer ${otherToken}`)
       .send({ trading_name: 'Unauthorized Rename' })
       .expect(403);
 
-    await request(app!.getHttpServer())
-      .get(`/api/v1/organizations/${org2Id}`)
-      .set('Authorization', `Bearer ${teammateToken}`)
-      .expect(403);
+    // Owner can update their own company
+    const updatedRes = await request(app!.getHttpServer())
+      .patch(`/api/v1/companies/${companyId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ trading_name: 'Apex Trading' })
+      .expect(200);
+    expect(updatedRes.body.trading_name).toBe('Apex Trading');
 
-    // 7. Platform admin verifies Org 1
+    // 6. Platform admin verifies the company
     const adminLogin = await request(app!.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: 'admin@example.com', password: 'AdminPass123!' })
       .expect(200);
 
     const verifyRes = await request(app!.getHttpServer())
-      .patch(`/api/v1/organizations/${org1Id}/verify`)
+      .patch(`/api/v1/companies/${companyId}/verify`)
       .set('Authorization', `Bearer ${adminLogin.body.tokens.access_token}`)
       .send({ decision: 'verified', is_tax_exempt: true })
       .expect(200);
