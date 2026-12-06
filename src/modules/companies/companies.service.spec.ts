@@ -49,7 +49,11 @@ describe('CompaniesService', () => {
     const service = new CompaniesService(prisma);
 
     try {
-      await service.createCompany('1', { legal_name: 'Unverified Corp' });
+      await service.createCompany('1', {
+        legal_name: 'Unverified Corp',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+      });
       fail('Expected FORBIDDEN');
     } catch (error) {
       expect(error).toBeInstanceOf(AppException);
@@ -96,6 +100,8 @@ describe('CompaniesService', () => {
     const company = await service.createCompany('1', {
       legal_name: 'Apex Supplies Ltd',
       trading_name: 'Apex Supplies',
+      country_code: 'BD',
+      default_currency_code: 'BDT',
     });
 
     expect(company.id).toBe('100');
@@ -123,7 +129,11 @@ describe('CompaniesService', () => {
     const service = new CompaniesService(prisma);
 
     try {
-      await service.createCompany('1', { legal_name: 'Second Company Ltd' });
+      await service.createCompany('1', {
+        legal_name: 'Second Company Ltd',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+      });
       fail('Expected CONFLICT');
     } catch (error) {
       expect(error).toBeInstanceOf(AppException);

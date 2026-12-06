@@ -331,13 +331,17 @@ function createSellerTestPrismaMock() {
           addressLine1: data.addressLine1 ?? null,
           addressLine2: data.addressLine2 ?? null,
           city: data.city ?? null,
-          district: data.district ?? null,
+          region: data.region ?? null,
           postalCode: data.postalCode ?? null,
           countryCode: data.countryCode ?? 'BD',
+          defaultCurrencyCode: data.defaultCurrencyCode ?? 'BDT',
+          defaultLocale: data.defaultLocale ?? null,
+          timezone: data.timezone ?? null,
           logoUrl: data.logoUrl ?? null,
           bannerUrl: data.bannerUrl ?? null,
           description: data.description ?? null,
           b2bMinOrderValue: data.b2bMinOrderValue ?? '0.00',
+          b2bMinOrderCurrencyCode: data.b2bMinOrderCurrencyCode ?? 'BDT',
           payoutHold: false,
           verificationStatus: 'pending',
           rejectionReason: null,
@@ -850,11 +854,16 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         provider_name: 'BRAC Bank',
         account_holder_name: 'Dhaka Supply Ltd',
         account_number: '1501204455660001',
+        bank_name: 'BRAC Bank PLC',
+        swift_bic: 'BRAKBDDH',
+        bank_country_code: 'BD',
+        account_currency_code: 'BDT',
         is_default: true,
       })
       .expect(201);
 
     expect(payoutRes.body.account_last4).toBe('0001');
+    expect(payoutRes.body.account_currency_code).toBe('BDT');
     expect(payoutRes.body.account_number_encrypted).toBeUndefined();
 
     const policyRes = await request(app!.getHttpServer())

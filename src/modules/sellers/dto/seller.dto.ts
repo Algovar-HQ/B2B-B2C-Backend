@@ -18,7 +18,7 @@ const decimalStringSchema = z
     z
       .string()
       .trim()
-      .regex(/^\d+(\.\d{1,2})?$/),
+      .regex(/^\d+(\.\d{1,4})?$/),
   ])
   .transform((val) => (typeof val === 'number' ? val.toFixed(2) : val));
 
@@ -34,13 +34,17 @@ export const createSellerSchema = z.object({
   address_line1: z.string().trim().min(2).max(200).optional(),
   address_line2: z.string().trim().max(200).optional(),
   city: z.string().trim().min(2).max(80).optional(),
-  district: z.string().trim().min(2).max(80).optional(),
+  region: z.string().trim().min(2).max(80).optional(),
   postal_code: z.string().trim().min(2).max(20).optional(),
   country_code: z.string().trim().toUpperCase().length(2).default('BD'),
+  default_currency_code: z.string().trim().toUpperCase().length(3).default('BDT'),
+  default_locale: z.enum(['en', 'bn']).optional(),
+  timezone: z.string().trim().min(2).max(64).optional(),
   logo_url: z.url().optional(),
   banner_url: z.url().optional(),
   description: z.string().trim().max(2000).optional(),
   b2b_min_order_value: decimalStringSchema.default('0.00'),
+  b2b_min_order_currency_code: z.string().trim().toUpperCase().length(3).default('BDT'),
   terms_accepted: z
     .boolean()
     .default(true)
@@ -84,13 +88,22 @@ export class CreateSellerDto {
   city?: string;
 
   @ApiPropertyOptional({ example: 'Dhaka' })
-  district?: string;
+  region?: string;
 
   @ApiPropertyOptional({ example: '1213' })
   postal_code?: string;
 
   @ApiPropertyOptional({ example: 'BD' })
   country_code?: string;
+
+  @ApiPropertyOptional({ example: 'BDT' })
+  default_currency_code?: string;
+
+  @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'] })
+  default_locale?: 'en' | 'bn';
+
+  @ApiPropertyOptional({ example: 'Asia/Dhaka' })
+  timezone?: string;
 
   @ApiPropertyOptional({ example: 'https://cdn.example.com/logo.png' })
   logo_url?: string;
@@ -103,6 +116,9 @@ export class CreateSellerDto {
 
   @ApiPropertyOptional({ example: '5000.00' })
   b2b_min_order_value?: string;
+
+  @ApiPropertyOptional({ example: 'BDT' })
+  b2b_min_order_currency_code?: string;
 
   @ApiPropertyOptional({ example: true })
   terms_accepted?: boolean;
@@ -121,13 +137,17 @@ export const updateSellerSchema = z
     address_line1: z.string().trim().min(2).max(200).nullable().optional(),
     address_line2: z.string().trim().max(200).nullable().optional(),
     city: z.string().trim().min(2).max(80).nullable().optional(),
-    district: z.string().trim().min(2).max(80).nullable().optional(),
+    region: z.string().trim().min(2).max(80).nullable().optional(),
     postal_code: z.string().trim().min(2).max(20).nullable().optional(),
     country_code: z.string().trim().toUpperCase().length(2).optional(),
+    default_currency_code: z.string().trim().toUpperCase().length(3).optional(),
+    default_locale: z.enum(['en', 'bn']).nullable().optional(),
+    timezone: z.string().trim().min(2).max(64).nullable().optional(),
     logo_url: z.url().nullable().optional(),
     banner_url: z.url().nullable().optional(),
     description: z.string().trim().max(2000).nullable().optional(),
     b2b_min_order_value: decimalStringSchema.optional(),
+    b2b_min_order_currency_code: z.string().trim().toUpperCase().length(3).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided',
@@ -170,13 +190,22 @@ export class UpdateSellerDto {
   city?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  district?: string | null;
+  region?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   postal_code?: string | null;
 
   @ApiPropertyOptional()
   country_code?: string;
+
+  @ApiPropertyOptional({ example: 'BDT' })
+  default_currency_code?: string;
+
+  @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'], nullable: true })
+  default_locale?: 'en' | 'bn' | null;
+
+  @ApiPropertyOptional({ example: 'Asia/Dhaka', nullable: true })
+  timezone?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   logo_url?: string | null;
@@ -189,6 +218,9 @@ export class UpdateSellerDto {
 
   @ApiPropertyOptional()
   b2b_min_order_value?: string;
+
+  @ApiPropertyOptional({ example: 'BDT' })
+  b2b_min_order_currency_code?: string;
 }
 
 export const verifySellerSchema = z
@@ -325,7 +357,11 @@ export const createSellerPayoutMethodSchema = z.object({
   account_holder_name: z.string().trim().min(2).max(160),
   account_number: z.string().trim().min(4).max(64),
   branch_name: z.string().trim().min(2).max(120).optional(),
-  routing_number: z.string().trim().min(2).max(40).optional(),
+  bank_name: z.string().trim().min(2).max(120).optional(),
+  iban: z.string().trim().min(8).max(34).optional(),
+  swift_bic: z.string().trim().min(8).max(11).optional(),
+  bank_country_code: z.string().trim().toUpperCase().length(2).optional(),
+  account_currency_code: z.string().trim().toUpperCase().length(3).default('BDT'),
   is_default: z.boolean().default(false),
 });
 
@@ -347,8 +383,20 @@ export class CreateSellerPayoutMethodDto {
   @ApiPropertyOptional({ example: 'Banani Branch' })
   branch_name?: string;
 
-  @ApiPropertyOptional({ example: '060260437' })
-  routing_number?: string;
+  @ApiPropertyOptional({ example: 'BRAC Bank PLC' })
+  bank_name?: string;
+
+  @ApiPropertyOptional({ example: 'GB29NWBK60161331926819' })
+  iban?: string;
+
+  @ApiPropertyOptional({ example: 'BRAKBDDH' })
+  swift_bic?: string;
+
+  @ApiPropertyOptional({ example: 'BD' })
+  bank_country_code?: string;
+
+  @ApiPropertyOptional({ example: 'BDT' })
+  account_currency_code?: string;
 
   @ApiPropertyOptional({ example: true })
   is_default?: boolean;
@@ -411,13 +459,22 @@ export class SellerDto {
   city!: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  district!: string | null;
+  region!: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   postal_code!: string | null;
 
   @ApiProperty({ example: 'BD' })
   country_code!: string;
+
+  @ApiProperty({ example: 'BDT' })
+  default_currency_code!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  default_locale!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  timezone!: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   logo_url!: string | null;
@@ -430,6 +487,9 @@ export class SellerDto {
 
   @ApiProperty({ example: '0.00' })
   b2b_min_order_value!: string;
+
+  @ApiProperty({ example: 'BDT' })
+  b2b_min_order_currency_code!: string;
 
   @ApiProperty({ example: false })
   payout_hold!: boolean;
@@ -605,7 +665,19 @@ export class SellerPayoutMethodDto {
   branch_name!: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  routing_number!: string | null;
+  bank_name!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  iban!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  swift_bic!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  bank_country_code!: string | null;
+
+  @ApiProperty({ example: 'BDT' })
+  account_currency_code!: string;
 
   @ApiProperty({ example: true })
   is_default!: boolean;

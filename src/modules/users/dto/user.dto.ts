@@ -7,6 +7,9 @@ export const updateProfileSchema = z
     phone: z.string().trim().min(6).max(30).nullable().optional(),
     avatar_url: z.url().nullable().optional(),
     locale: z.enum(['en', 'bn']).optional(),
+    country_code: z.string().trim().toUpperCase().length(2).nullable().optional(),
+    phone_country_code: z.string().trim().toUpperCase().length(2).nullable().optional(),
+    timezone: z.string().trim().min(2).max(64).nullable().optional(),
     marketing_opt_in: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
@@ -27,6 +30,15 @@ export class UpdateProfileDto {
 
   @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'] })
   locale?: 'en' | 'bn';
+
+  @ApiPropertyOptional({ example: 'BD', nullable: true })
+  country_code?: string | null;
+
+  @ApiPropertyOptional({ example: 'BD', nullable: true })
+  phone_country_code?: string | null;
+
+  @ApiPropertyOptional({ example: 'Asia/Dhaka', nullable: true })
+  timezone?: string | null;
 
   @ApiPropertyOptional({ example: true })
   marketing_opt_in?: boolean;
@@ -93,6 +105,15 @@ export class UserProfileDto {
 
   @ApiProperty({ example: 'en' })
   locale!: string;
+
+  @ApiPropertyOptional({ example: 'BD', nullable: true })
+  country_code!: string | null;
+
+  @ApiPropertyOptional({ example: 'BD', nullable: true })
+  phone_country_code!: string | null;
+
+  @ApiPropertyOptional({ example: 'Asia/Dhaka', nullable: true })
+  timezone!: string | null;
 
   @ApiProperty({ example: false })
   mfa_enabled!: boolean;

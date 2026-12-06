@@ -87,6 +87,10 @@ export class CompaniesService {
           tradeLicenseNumber: input.trade_license_number ?? null,
           email: input.email ?? null,
           phone: input.phone ?? null,
+          countryCode: input.country_code,
+          defaultCurrencyCode: input.default_currency_code,
+          defaultLocale: input.default_locale ?? null,
+          timezone: input.timezone ?? null,
           createdByUserId: userId,
         },
       });
@@ -157,6 +161,12 @@ export class CompaniesService {
           : {}),
         ...(input.email !== undefined ? { email: input.email } : {}),
         ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.country_code !== undefined ? { countryCode: input.country_code } : {}),
+        ...(input.default_currency_code !== undefined
+          ? { defaultCurrencyCode: input.default_currency_code }
+          : {}),
+        ...(input.default_locale !== undefined ? { defaultLocale: input.default_locale } : {}),
+        ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
       },
     });
 
@@ -187,6 +197,16 @@ export class CompaniesService {
         verifiedAt: input.decision === 'verified' ? now : null,
         rejectionReason: input.decision === 'rejected' ? (input.rejection_reason ?? null) : null,
         ...(input.is_tax_exempt !== undefined ? { isTaxExempt: input.is_tax_exempt } : {}),
+        ...(input.tax_exempt_reference !== undefined
+          ? { taxExemptReference: input.tax_exempt_reference }
+          : {}),
+        ...(input.tax_exempt_until !== undefined
+          ? {
+              taxExemptUntil: input.tax_exempt_until
+                ? new Date(`${input.tax_exempt_until}T00:00:00.000Z`)
+                : null,
+            }
+          : {}),
       },
     });
 
@@ -250,7 +270,15 @@ export class CompaniesService {
       trade_license_number: company.tradeLicenseNumber,
       email: company.email,
       phone: company.phone,
+      country_code: company.countryCode ?? 'BD',
+      default_currency_code: company.defaultCurrencyCode ?? 'BDT',
+      default_locale: company.defaultLocale ?? null,
+      timezone: company.timezone ?? null,
       is_tax_exempt: company.isTaxExempt,
+      tax_exempt_reference: company.taxExemptReference ?? null,
+      tax_exempt_until: company.taxExemptUntil
+        ? company.taxExemptUntil.toISOString().slice(0, 10)
+        : null,
       verification_status: company.verificationStatus,
       rejection_reason: company.rejectionReason,
       verified_at: company.verifiedAt ? company.verifiedAt.toISOString() : null,
