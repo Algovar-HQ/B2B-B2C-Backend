@@ -6,34 +6,33 @@ import { ErrorCode } from '../../../common/errors/error-codes';
 import { type AuthenticatedUser } from '../../../common/types/auth-user.type';
 import { PrismaService } from '../../../database/prisma.service';
 import {
-  ALLOW_PLATFORM_ADMIN_KEY,
-  ORG_PERMISSIONS_KEY,
-  ORG_ROLES_KEY,
-} from '../decorators/org-access.decorator';
+  ALLOW_PLATFORM_ADMIN_SELLER_KEY,
+  SELLER_PERMISSIONS_KEY,
+  SELLER_ROLES_KEY,
+} from '../decorators/seller-access.decorator';
 
-export interface ActiveOrganizationMember {
+export interface ActiveSellerMember {
   id: string;
-  organizationId: string;
+  sellerId: string;
   userId: string;
   roleCode: string;
   permissions: string[];
-  branchId: string | null;
 }
 
-interface RequestWithOrgMember extends Request {
+interface RequestWithSellerMember extends Request {
   user?: AuthenticatedUser;
-  organizationMember?: ActiveOrganizationMember;
+  sellerMember?: ActiveSellerMember;
 }
 
 @Injectable()
-export class OrganizationMemberGuard implements CanActivate {
+export class SellerMemberGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<RequestWithOrgMember>();
+    const request = context.switchToHttp().getRequest<RequestWithSellerMember>();
     const user = request.user;
 
     if (!user) {
@@ -44,19 +43,19 @@ export class OrganizationMemberGuard implements CanActivate {
       });
     }
 
-    const rawOrgId = request.params?.id;
-    if (typeof rawOrgId !== 'string' || !/^\d+$/.test(rawOrgId)) {
+    const rawSellerId = request.params?.id;
+    if (typeof rawSellerId !== 'string' || !/^\d+$/.test(rawSellerId)) {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         code: ErrorCode.BAD_REQUEST,
-        message: 'Invalid organization ID format',
+        message: 'Invalid seller ID format',
       });
     }
 
-    const allowPlatformAdmin = this.reflector.getAllAndOverride<boolean>(ALLOW_PLATFORM_ADMIN_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const allowPlatformAdmin = this.reflector.getAllAndOverride<boolean>(
+      ALLOW_PLATFORM_ADMIN_SELLER_KEY,
+      [context.getHandler(), context.getClass()],
+    );
 
     if (
       allowPlatformAdmin &&
@@ -65,13 +64,13 @@ export class OrganizationMemberGuard implements CanActivate {
       return true;
     }
 
-    const organizationId = BigInt(rawOrgId);
+    const sellerId = BigInt(rawSellerId);
     const userId = BigInt(user.id);
 
-    const member = await this.prisma.organizationMember.findUnique({
+    const member = await this.prisma.sellerMember.findUnique({
       where: {
-        organizationId_userId: {
-          organizationId,
+        sellerId_userId: {
+          sellerId,
           userId,
         },
       },
@@ -90,12 +89,12 @@ export class OrganizationMemberGuard implements CanActivate {
       throw new AppException({
         statusCode: HttpStatus.FORBIDDEN,
         code: ErrorCode.FORBIDDEN,
-        message: 'You are not an active member of this organization',
+        message: 'You are not an active member of this seller store',
       });
     }
 
     const memberPermissions = member.role.rolePermissions.map((rp) => rp.permission.code);
-    const requiredRoles = this.reflector.getAllAndOverride<string[]>(ORG_ROLES_KEY, [
+    const requiredRoles = this.reflector.getAllAndOverride<string[]>(SELLER_ROLES_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
@@ -104,11 +103,11 @@ export class OrganizationMemberGuard implements CanActivate {
       throw new AppException({
         statusCode: HttpStatus.FORBIDDEN,
         code: ErrorCode.FORBIDDEN,
-        message: 'You do not have the required organization role',
+        message: 'You do not have the required seller role',
       });
     }
 
-    const requiredPermissions = this.reflector.getAllAndOverride<string[]>(ORG_PERMISSIONS_KEY, [
+    const requiredPermissions = this.reflector.getAllAndOverride<string[]>(SELLER_PERMISSIONS_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
@@ -121,17 +120,16 @@ export class OrganizationMemberGuard implements CanActivate {
       throw new AppException({
         statusCode: HttpStatus.FORBIDDEN,
         code: ErrorCode.FORBIDDEN,
-        message: 'Missing required organization permissions',
+        message: 'Missing required seller permissions',
       });
     }
 
-    request.organizationMember = {
+    request.sellerMember = {
       id: member.id.toString(),
-      organizationId: member.organizationId.toString(),
+      sellerId: member.sellerId.toString(),
       userId: member.userId.toString(),
       roleCode: member.role.code,
       permissions: memberPermissions,
-      branchId: member.branchId ? member.branchId.toString() : null,
     };
 
     return true;

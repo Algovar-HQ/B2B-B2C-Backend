@@ -33,6 +33,23 @@ export const envSchema = z
           .map((origin) => origin.trim())
           .filter(Boolean),
       ),
+    FRONTEND_URL: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val.replace(/\/+$/, '') : undefined)),
+    SELLER_INVITE_PATH: z
+      .string()
+      .trim()
+      .min(1)
+      .default('/sellers/invitations/onboard')
+      .transform((val) => (val.startsWith('/') ? val : `/${val}`)),
+    PLATFORM_INVITE_PATH: z
+      .string()
+      .trim()
+      .min(1)
+      .default('/platform/invitations/onboard')
+      .transform((val) => (val.startsWith('/') ? val : `/${val}`)),
     SWAGGER_ENABLED: booleanStringSchema.optional(),
     SWAGGER_PATH: z
       .string()
@@ -159,6 +176,17 @@ export const envSchema = z
       });
     }
 
+    if (env.FRONTEND_URL) {
+      const urlCheck = z.url().safeParse(env.FRONTEND_URL);
+      if (!urlCheck.success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FRONTEND_URL'],
+          message: 'FRONTEND_URL must be a valid URL (e.g. http://localhost:3000)',
+        });
+      }
+    }
+
     if (env.SMS_PROVIDER === 'webhook' && !env.SMS_WEBHOOK_URL) {
       ctx.addIssue({
         code: 'custom',
@@ -169,6 +197,10 @@ export const envSchema = z
   })
   .transform((env) => ({
     ...env,
+    FRONTEND_URL: (env.FRONTEND_URL ?? env.CORS_ORIGINS[0] ?? 'http://localhost:3000').replace(
+      /\/+$/,
+      '',
+    ),
     SWAGGER_ENABLED: env.SWAGGER_ENABLED ?? env.NODE_ENV !== 'production',
     COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
     COOKIE_PATH: env.COOKIE_PATH ?? `/${env.API_PREFIX}/auth`,

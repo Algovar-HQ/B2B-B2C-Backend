@@ -1,0 +1,207 @@
+import { jest } from '@jest/globals';
+import { HttpStatus } from '@nestjs/common';
+import { AppException } from '../../common/errors/app.exception';
+import { ErrorCode } from '../../common/errors/error-codes';
+import { type AuthenticatedUser } from '../../common/types/auth-user.type';
+import { type PrismaService } from '../../database/prisma.service';
+import { CompaniesService } from './companies.service';
+
+describe('CompaniesService', () => {
+  const buyerUser: AuthenticatedUser = {
+    id: '1',
+    email: 'buyer@apex.com',
+    fullName: 'Apex Buyer',
+    roles: ['b2b_buyer'],
+    permissions: ['company:read', 'company:write'],
+    sessionId: '10',
+  };
+
+  const otherBuyerUser: AuthenticatedUser = {
+    id: '2',
+    email: 'other@apex.com',
+    fullName: 'Other Buyer',
+    roles: ['b2b_buyer'],
+    permissions: ['company:read', 'company:write'],
+    sessionId: '11',
+  };
+
+  const adminUser: AuthenticatedUser = {
+    id: '99',
+    email: 'admin@example.com',
+    fullName: 'Platform Admin',
+    roles: ['platform_admin'],
+    permissions: ['company:read', 'company:write'],
+    sessionId: '99',
+  };
+
+  it('rejects company creation when neither email nor phone is verified', async () => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 1n,
+          emailVerifiedAt: null,
+          phoneVerifiedAt: null,
+          isActive: true,
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const service = new CompaniesService(prisma);
+
+    try {
+      await service.createCompany('1', { legal_name: 'Unverified Corp' });
+      fail('Expected FORBIDDEN');
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppException);
+      expect((error as AppException).getStatus()).toBe(HttpStatus.FORBIDDEN);
+      expect((error as AppException).code).toBe(ErrorCode.FORBIDDEN);
+    }
+  });
+
+  it('allows verified b2b_buyer to create one company with pending verification status', async () => {
+    const now = new Date();
+    const prisma = {
+      user: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 1n,
+          emailVerifiedAt: now,
+          phoneVerifiedAt: null,
+          isActive: true,
+        }),
+      },
+      company: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue(null),
+        create: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 100n,
+          legalName: 'Apex Supplies Ltd',
+          tradingName: 'Apex Supplies',
+          taxId: null,
+          vatNumber: null,
+          tradeLicenseNumber: null,
+          email: null,
+          phone: null,
+          isTaxExempt: false,
+          verificationStatus: 'pending',
+          rejectionReason: null,
+          verifiedByUserId: null,
+          verifiedAt: null,
+          createdByUserId: 1n,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const service = new CompaniesService(prisma);
+    const company = await service.createCompany('1', {
+      legal_name: 'Apex Supplies Ltd',
+      trading_name: 'Apex Supplies',
+    });
+
+    expect(company.id).toBe('100');
+    expect(company.verification_status).toBe('pending');
+    expect(company.created_by_user_id).toBe('1');
+  });
+
+  it('rejects creating a second company for the same user with 409 CONFLICT', async () => {
+    const now = new Date();
+    const prisma = {
+      user: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 1n,
+          emailVerifiedAt: now,
+          phoneVerifiedAt: null,
+          isActive: true,
+        }),
+      },
+      company: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: 100n }),
+        create: jest.fn(),
+      },
+    } as unknown as PrismaService;
+
+    const service = new CompaniesService(prisma);
+
+    try {
+      await service.createCompany('1', { legal_name: 'Second Company Ltd' });
+      fail('Expected CONFLICT');
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppException);
+      expect((error as AppException).getStatus()).toBe(HttpStatus.CONFLICT);
+      expect((error as AppException).code).toBe(ErrorCode.CONFLICT);
+    }
+  });
+
+  it('allows owner or platform admin to read company, and blocks other users', async () => {
+    const now = new Date();
+    const companyRecord = {
+      id: 100n,
+      legalName: 'Apex Supplies Ltd',
+      tradingName: null,
+      taxId: null,
+      vatNumber: null,
+      tradeLicenseNumber: null,
+      email: null,
+      phone: null,
+      isTaxExempt: false,
+      verificationStatus: 'pending',
+      rejectionReason: null,
+      verifiedByUserId: null,
+      verifiedAt: null,
+      createdByUserId: 1n,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const prisma = {
+      company: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue(companyRecord),
+      },
+    } as unknown as PrismaService;
+
+    const service = new CompaniesService(prisma);
+
+    const ownerView = await service.getCompany('100', buyerUser);
+    expect(ownerView.id).toBe('100');
+
+    const adminView = await service.getCompany('100', adminUser);
+    expect(adminView.id).toBe('100');
+
+    await expect(service.getCompany('100', otherBuyerUser)).rejects.toMatchObject({
+      code: ErrorCode.FORBIDDEN,
+    });
+  });
+
+  it('forbids non-owner (including platform_admin) from updating company profile directly', async () => {
+    const now = new Date();
+    const prisma = {
+      company: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 100n,
+          legalName: 'Apex Supplies Ltd',
+          tradingName: null,
+          taxId: null,
+          vatNumber: null,
+          tradeLicenseNumber: null,
+          email: null,
+          phone: null,
+          isTaxExempt: false,
+          verificationStatus: 'pending',
+          rejectionReason: null,
+          verifiedByUserId: null,
+          verifiedAt: null,
+          createdByUserId: 1n,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const service = new CompaniesService(prisma);
+
+    await expect(
+      service.updateCompany('100', adminUser, { trading_name: 'Admin Override' }),
+    ).rejects.toMatchObject({
+      code: ErrorCode.FORBIDDEN,
+    });
+  });
+});

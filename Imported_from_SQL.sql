@@ -124,7 +124,7 @@ CREATE TABLE "platform_staff" (
   PRIMARY KEY ("user_id")
 );
 
-CREATE TABLE "organizations" (
+CREATE TABLE "companies" (
   "id" BIGSERIAL NOT NULL,
   "legal_name" TEXT NOT NULL,
   "trading_name" TEXT,
@@ -134,6 +134,8 @@ CREATE TABLE "organizations" (
   "email" TEXT,
   "phone" TEXT,
   "is_tax_exempt" BOOLEAN NOT NULL DEFAULT false,
+  "verification_status" TEXT NOT NULL DEFAULT 'pending',
+  "rejection_reason" TEXT,
   "verified_by_user_id" BIGINT,
   "verified_at" TIMESTAMPTZ,
   "created_by_user_id" BIGINT NOT NULL,
@@ -142,37 +144,10 @@ CREATE TABLE "organizations" (
   PRIMARY KEY ("id")
 );
 
-CREATE TABLE "organization_branches" (
-  "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT NOT NULL,
-  "name" TEXT NOT NULL,
-  "is_active" BOOLEAN NOT NULL DEFAULT true,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "organization_members" (
-  "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT NOT NULL,
-  "user_id" BIGINT NOT NULL,
-  "role_id" BIGINT NOT NULL,
-  "role_scope" TEXT NOT NULL DEFAULT 'organization',
-  "branch_id" BIGINT,
-  "spending_limit" NUMERIC(14,2),
-  "status" TEXT NOT NULL DEFAULT 'active',
-  "joined_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  "removed_at" TIMESTAMPTZ,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY ("id")
-);
-
 CREATE TABLE "addresses" (
   "id" BIGSERIAL NOT NULL,
   "user_id" BIGINT,
-  "organization_id" BIGINT,
-  "branch_id" BIGINT,
+  "company_id" BIGINT,
   "label" TEXT,
   "contact_name" TEXT NOT NULL,
   "phone" TEXT NOT NULL,
@@ -186,38 +161,6 @@ CREATE TABLE "addresses" (
   "is_default" BOOLEAN NOT NULL DEFAULT false,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
   "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "approval_policies" (
-  "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT NOT NULL,
-  "version" INTEGER NOT NULL,
-  "name" TEXT NOT NULL,
-  "is_active" BOOLEAN NOT NULL DEFAULT false,
-  "created_by_user_id" BIGINT NOT NULL,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "approval_policy_steps" (
-  "id" BIGSERIAL NOT NULL,
-  "policy_id" BIGINT NOT NULL,
-  "step_no" INTEGER NOT NULL,
-  "min_amount" NUMERIC(14,2) NOT NULL DEFAULT 0,
-  "approver_user_id" BIGINT,
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "approval_delegations" (
-  "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT NOT NULL,
-  "from_user_id" BIGINT NOT NULL,
-  "to_user_id" BIGINT NOT NULL,
-  "starts_at" TIMESTAMPTZ NOT NULL,
-  "ends_at" TIMESTAMPTZ NOT NULL,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY ("id")
 );
 
@@ -309,16 +252,16 @@ CREATE TABLE "seller_policies" (
 
 CREATE TABLE "invitations" (
   "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT,
-  "seller_id" BIGINT,
+  "seller_id" BIGINT NOT NULL,
   "role_id" BIGINT NOT NULL,
-  "role_scope" TEXT NOT NULL,
+  "role_scope" TEXT NOT NULL DEFAULT 'seller',
   "email" TEXT,
   "phone" TEXT,
   "token_hash" TEXT NOT NULL,
-  "invited_by_user_id" BIGINT NOT NULL,
+  "invited_by_user_id" BIGINT,
   "accepted_by_user_id" BIGINT,
   "accepted_at" TIMESTAMPTZ,
+  "revoked_at" TIMESTAMPTZ,
   "expires_at" TIMESTAMPTZ NOT NULL,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
   "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -493,11 +436,11 @@ CREATE TABLE "price_lists" (
   PRIMARY KEY ("id")
 );
 
-CREATE TABLE "price_list_organizations" (
+CREATE TABLE "price_list_companies" (
   "price_list_id" BIGINT NOT NULL,
-  "organization_id" BIGINT NOT NULL,
+  "company_id" BIGINT NOT NULL,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY ("price_list_id", "organization_id")
+  PRIMARY KEY ("price_list_id", "company_id")
 );
 
 CREATE TABLE "price_list_items" (
@@ -707,7 +650,7 @@ CREATE TABLE "shipping_rates" (
 CREATE TABLE "carts" (
   "id" BIGSERIAL NOT NULL,
   "user_id" BIGINT NOT NULL,
-  "organization_id" BIGINT,
+  "company_id" BIGINT,
   "promotion_id" BIGINT,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
   "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -727,9 +670,8 @@ CREATE TABLE "cart_items" (
 
 CREATE TABLE "rfqs" (
   "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT NOT NULL,
+  "company_id" BIGINT NOT NULL,
   "created_by_user_id" BIGINT NOT NULL,
-  "branch_id" BIGINT,
   "rfq_number" TEXT NOT NULL,
   "title" TEXT NOT NULL,
   "notes" TEXT,
@@ -817,9 +759,8 @@ CREATE TABLE "quotation_items" (
 
 CREATE TABLE "purchase_orders" (
   "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT NOT NULL,
+  "company_id" BIGINT NOT NULL,
   "created_by_user_id" BIGINT NOT NULL,
-  "branch_id" BIGINT,
   "seller_id" BIGINT NOT NULL,
   "quotation_id" BIGINT,
   "po_number" TEXT NOT NULL,
@@ -871,38 +812,11 @@ CREATE TABLE "purchase_order_items" (
   PRIMARY KEY ("id")
 );
 
-CREATE TABLE "approval_requests" (
-  "id" BIGSERIAL NOT NULL,
-  "organization_id" BIGINT NOT NULL,
-  "purchase_order_id" BIGINT NOT NULL,
-  "policy_id" BIGINT NOT NULL,
-  "requested_by_user_id" BIGINT NOT NULL,
-  "amount" NUMERIC(14,2) NOT NULL,
-  "current_step_no" INTEGER NOT NULL DEFAULT 1,
-  "completed_at" TIMESTAMPTZ,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "approval_decisions" (
-  "id" BIGSERIAL NOT NULL,
-  "approval_request_id" BIGINT NOT NULL,
-  "step_no" INTEGER NOT NULL,
-  "approver_user_id" BIGINT NOT NULL,
-  "on_behalf_of_user_id" BIGINT,
-  "decision" TEXT NOT NULL,
-  "comment" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY ("id")
-);
-
 CREATE TABLE "orders" (
   "id" BIGSERIAL NOT NULL,
   "order_number" TEXT NOT NULL DEFAULT ('ORD-' || lpad(nextval('order_number_seq')::text, 8, '0')),
   "buyer_user_id" BIGINT NOT NULL,
-  "organization_id" BIGINT,
-  "branch_id" BIGINT,
+  "company_id" BIGINT,
   "channel" TEXT,
   "payment_method" TEXT NOT NULL,
   "currency_code" TEXT NOT NULL DEFAULT 'BDT',
@@ -1219,7 +1133,7 @@ CREATE TABLE "seller_ledger_entries" (
 CREATE TABLE "credit_accounts" (
   "id" BIGSERIAL NOT NULL,
   "seller_id" BIGINT NOT NULL,
-  "organization_id" BIGINT NOT NULL,
+  "company_id" BIGINT NOT NULL,
   "credit_limit" NUMERIC(14,2) NOT NULL,
   "used_amount" NUMERIC(14,2) NOT NULL DEFAULT 0,
   "payment_terms_days" INTEGER NOT NULL DEFAULT 30,
@@ -1283,7 +1197,7 @@ CREATE TABLE "documents" (
   "document_type_code" TEXT NOT NULL,
   "user_id" BIGINT,
   "seller_id" BIGINT,
-  "organization_id" BIGINT,
+  "company_id" BIGINT,
   "product_id" BIGINT,
   "reference_number" TEXT,
   "file_name" TEXT NOT NULL,
@@ -1410,7 +1324,7 @@ CREATE TABLE "tickets" (
   "type" TEXT NOT NULL,
   "subject" TEXT NOT NULL,
   "opened_by_user_id" BIGINT NOT NULL,
-  "organization_id" BIGINT,
+  "company_id" BIGINT,
   "seller_id" BIGINT,
   "order_id" BIGINT,
   "seller_order_id" BIGINT,
@@ -1492,7 +1406,7 @@ CREATE TABLE "audit_logs" (
   "entity_type" TEXT NOT NULL,
   "entity_id" TEXT NOT NULL,
   "seller_id" BIGINT,
-  "organization_id" BIGINT,
+  "company_id" BIGINT,
   "old_values" JSONB,
   "new_values" JSONB,
   "ip_address" INET,
@@ -1571,7 +1485,6 @@ ALTER TABLE "currencies" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT no
 ALTER TABLE "units" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE "permissions" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE "role_permissions" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT now();
-ALTER TABLE "approval_policy_steps" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE "attribute_options" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE "category_attributes" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE "product_attribute_values" ADD COLUMN "created_at" TIMESTAMPTZ NOT NULL DEFAULT now();
@@ -1599,13 +1512,13 @@ ALTER TABLE "users" ADD CONSTRAINT "uq_users_referral_code" UNIQUE ("referral_co
 ALTER TABLE "user_sessions" ADD CONSTRAINT "uq_user_sessions_refresh_token_hash" UNIQUE ("refresh_token_hash");
 ALTER TABLE "roles" ADD CONSTRAINT "uq_roles_scope_code" UNIQUE ("scope", "code");
 ALTER TABLE "permissions" ADD CONSTRAINT "uq_permissions_code" UNIQUE ("code");
-ALTER TABLE "organizations" ADD CONSTRAINT "uq_organizations_tax_id" UNIQUE ("tax_id");
-ALTER TABLE "organization_branches" ADD CONSTRAINT "uq_organization_branches_organization_id_name" UNIQUE ("organization_id", "name");
-ALTER TABLE "organization_members" ADD CONSTRAINT "uq_organization_members_organization_id_user_id" UNIQUE ("organization_id", "user_id");
-ALTER TABLE "approval_policies" ADD CONSTRAINT "uq_approval_policies_organization_id_version" UNIQUE ("organization_id", "version");
-ALTER TABLE "approval_policies" ADD CONSTRAINT "uq_approval_policies_id_organization_id" UNIQUE ("id", "organization_id");
-ALTER TABLE "approval_policy_steps" ADD CONSTRAINT "uq_approval_policy_steps_policy_id_step_no" UNIQUE ("policy_id", "step_no");
+ALTER TABLE "companies" ADD CONSTRAINT "uq_companies_tax_id" UNIQUE ("tax_id");
+ALTER TABLE "companies" ADD CONSTRAINT "uq_companies_created_by_user_id" UNIQUE ("created_by_user_id");
+ALTER TABLE "companies" ADD CONSTRAINT "uq_companies_id_created_by_user_id" UNIQUE ("id", "created_by_user_id");
+ALTER TABLE "sellers" ADD CONSTRAINT "uq_sellers_store_slug" UNIQUE ("store_slug");
+ALTER TABLE "sellers" ADD CONSTRAINT "uq_sellers_created_by_user_id" UNIQUE ("created_by_user_id");
 ALTER TABLE "seller_members" ADD CONSTRAINT "uq_seller_members_seller_id_user_id" UNIQUE ("seller_id", "user_id");
+ALTER TABLE "seller_members" ADD CONSTRAINT "uq_seller_members_user_id" UNIQUE ("user_id");
 ALTER TABLE "seller_policies" ADD CONSTRAINT "uq_seller_policies_seller_id_type_version" UNIQUE ("seller_id", "type", "version");
 ALTER TABLE "invitations" ADD CONSTRAINT "uq_invitations_token_hash" UNIQUE ("token_hash");
 ALTER TABLE "categories" ADD CONSTRAINT "uq_categories_slug" UNIQUE ("slug");
@@ -1642,10 +1555,9 @@ ALTER TABLE "quotations" ADD CONSTRAINT "uq_quotations_quote_number" UNIQUE ("qu
 ALTER TABLE "quotations" ADD CONSTRAINT "uq_quotations_rfq_id_seller_id_revision_no" UNIQUE ("rfq_id", "seller_id", "revision_no");
 ALTER TABLE "quotation_items" ADD CONSTRAINT "uq_quotation_items_quotation_id_listing_variant_id" UNIQUE ("quotation_id", "listing_variant_id");
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "uq_purchase_orders_po_number" UNIQUE ("po_number");
-ALTER TABLE "purchase_orders" ADD CONSTRAINT "uq_purchase_orders_id_organization_id" UNIQUE ("id", "organization_id");
+ALTER TABLE "purchase_orders" ADD CONSTRAINT "uq_purchase_orders_id_company_id" UNIQUE ("id", "company_id");
 ALTER TABLE "purchase_order_addresses" ADD CONSTRAINT "uq_purchase_order_addresses_purchase_order_id_type" UNIQUE ("purchase_order_id", "type");
 ALTER TABLE "purchase_order_items" ADD CONSTRAINT "uq_purchase_order_items_purchase_order_id_listing_variant_id" UNIQUE ("purchase_order_id", "listing_variant_id");
-ALTER TABLE "approval_decisions" ADD CONSTRAINT "uq_approval_decisions_approval_request_id_step_no" UNIQUE ("approval_request_id", "step_no");
 ALTER TABLE "orders" ADD CONSTRAINT "uq_orders_order_number" UNIQUE ("order_number");
 ALTER TABLE "orders" ADD CONSTRAINT "uq_orders_idempotency_key" UNIQUE ("idempotency_key");
 ALTER TABLE "order_addresses" ADD CONSTRAINT "uq_order_addresses_order_id_type" UNIQUE ("order_id", "type");
@@ -1662,7 +1574,7 @@ ALTER TABLE "return_requests" ADD CONSTRAINT "uq_return_requests_rma_number" UNI
 ALTER TABLE "return_items" ADD CONSTRAINT "uq_return_items_return_request_id_order_item_id" UNIQUE ("return_request_id", "order_item_id");
 ALTER TABLE "refunds" ADD CONSTRAINT "uq_refunds_idempotency_key" UNIQUE ("idempotency_key");
 ALTER TABLE "payouts" ADD CONSTRAINT "uq_payouts_idempotency_key" UNIQUE ("idempotency_key");
-ALTER TABLE "credit_accounts" ADD CONSTRAINT "uq_credit_accounts_seller_id_organization_id" UNIQUE ("seller_id", "organization_id");
+ALTER TABLE "credit_accounts" ADD CONSTRAINT "uq_credit_accounts_seller_id_company_id" UNIQUE ("seller_id", "company_id");
 ALTER TABLE "receivables" ADD CONSTRAINT "uq_receivables_seller_order_id" UNIQUE ("seller_order_id");
 ALTER TABLE "documents" ADD CONSTRAINT "uq_documents_storage_key" UNIQUE ("storage_key");
 ALTER TABLE "invoices" ADD CONSTRAINT "uq_invoices_invoice_number" UNIQUE ("invoice_number");
@@ -1686,22 +1598,20 @@ ALTER TABLE "supplier_purchase_orders" ADD CONSTRAINT "uq_supplier_purchase_orde
 ALTER TABLE "seller_payout_methods" ADD CONSTRAINT "uq_seller_payout_methods_id_seller_id" UNIQUE ("id", "seller_id");
 ALTER TABLE "credit_accounts" ADD CONSTRAINT "uq_credit_accounts_id_seller_id" UNIQUE ("id", "seller_id");
 ALTER TABLE "seller_policies" ADD CONSTRAINT "uq_seller_policies_id_seller_id" UNIQUE ("id", "seller_id");
-ALTER TABLE "organization_branches" ADD CONSTRAINT "uq_organization_branches_id_organization_id" UNIQUE ("id", "organization_id");
 ALTER TABLE "payments" ADD CONSTRAINT "uq_payments_id_order_id" UNIQUE ("id", "order_id");
 ALTER TABLE "payouts" ADD CONSTRAINT "uq_payouts_id_seller_id" UNIQUE ("id", "seller_id");
 ALTER TABLE "orders" ADD CONSTRAINT "uq_orders_id_currency_code" UNIQUE ("id", "currency_code");
 ALTER TABLE "seller_orders" ADD CONSTRAINT "uq_seller_orders_id_currency_code" UNIQUE ("id", "currency_code");
 ALTER TABLE "payments" ADD CONSTRAINT "uq_payments_id_currency_code" UNIQUE ("id", "currency_code");
 CREATE UNIQUE INDEX "uq_partial_addresses_user_id" ON "addresses" ("user_id") WHERE is_default AND user_id IS NOT NULL;
-CREATE UNIQUE INDEX "uq_partial_addresses_organization_id" ON "addresses" ("organization_id") WHERE is_default AND organization_id IS NOT NULL;
+CREATE UNIQUE INDEX "uq_partial_addresses_company_id" ON "addresses" ("company_id") WHERE is_default AND company_id IS NOT NULL;
 CREATE UNIQUE INDEX "uq_partial_seller_payout_methods_seller_id" ON "seller_payout_methods" ("seller_id") WHERE is_default;
-CREATE UNIQUE INDEX "uq_partial_carts_user_id" ON "carts" ("user_id") WHERE organization_id IS NULL;
-CREATE UNIQUE INDEX "uq_partial_carts_user_id_organization_id" ON "carts" ("user_id", "organization_id") WHERE organization_id IS NOT NULL;
+CREATE UNIQUE INDEX "uq_partial_carts_user_id" ON "carts" ("user_id") WHERE company_id IS NULL;
+CREATE UNIQUE INDEX "uq_partial_carts_user_id_company_id" ON "carts" ("user_id", "company_id") WHERE company_id IS NOT NULL;
 CREATE UNIQUE INDEX "uq_partial_promotion_targets_promotion_id_category_id" ON "promotion_targets" ("promotion_id", "category_id") WHERE category_id IS NOT NULL;
 CREATE UNIQUE INDEX "uq_partial_promotion_targets_promotion_id_product_id" ON "promotion_targets" ("promotion_id", "product_id") WHERE product_id IS NOT NULL;
 CREATE UNIQUE INDEX "uq_partial_promotion_targets_promotion_id_listing_id" ON "promotion_targets" ("promotion_id", "listing_id") WHERE listing_id IS NOT NULL;
 CREATE UNIQUE INDEX "uq_partial_invoices_seller_order_id" ON "invoices" ("seller_order_id") WHERE type = 'invoice';
-CREATE UNIQUE INDEX "uq_partial_approval_policies_organization_id" ON "approval_policies" ("organization_id") WHERE is_active;
 CREATE UNIQUE INDEX "uq_partial_product_attribute_values_product_id_attribute_id" ON "product_attribute_values" ("product_id", "attribute_id") WHERE variant_id IS NULL;
 CREATE UNIQUE INDEX "uq_partial_product_attribute_values_product_id_var_gwd80t" ON "product_attribute_values" ("product_id", "variant_id", "attribute_id") WHERE variant_id IS NOT NULL;
 
@@ -1728,7 +1638,6 @@ ALTER TABLE "shipping_rates" ADD CONSTRAINT "chk_shipping_rate" CHECK (base_fee 
 ALTER TABLE "promotions" ADD CONSTRAINT "chk_promotion_values" CHECK (value >= 0 AND min_order_amount >= 0);
 ALTER TABLE "tax_rates" ADD CONSTRAINT "chk_tax_rate" CHECK (rate >= 0 AND rate <= 1);
 ALTER TABLE "seller_policies" ADD CONSTRAINT "chk_return_window" CHECK (return_window_days IS NULL OR return_window_days >= 0);
-ALTER TABLE "organization_members" ADD CONSTRAINT "chk_spending_limit" CHECK (spending_limit IS NULL OR spending_limit >= 0);
 ALTER TABLE "goods_receipt_items" ADD CONSTRAINT "chk_receipt_qty" CHECK (received_qty = accepted_qty + rejected_qty);
 ALTER TABLE "return_items" ADD CONSTRAINT "chk_return_qty" CHECK (quantity > 0 AND (accepted_qty IS NULL OR accepted_qty >= 0) AND (rejected_qty IS NULL OR rejected_qty >= 0) AND (COALESCE(accepted_qty,0) + COALESCE(rejected_qty,0) <= quantity));
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "chk_purchase_order_totals" CHECK (subtotal >= 0 AND shipping_total >= 0 AND tax_total >= 0 AND total >= 0);
@@ -1736,15 +1645,13 @@ ALTER TABLE "invoices" ADD CONSTRAINT "chk_invoice_totals" CHECK ((type = 'credi
 ALTER TABLE "invoices" ADD CONSTRAINT "chk_invoice_type" CHECK (type IN ('invoice','credit_note','debit_note','proforma'));
 ALTER TABLE "wallet_transactions" ADD CONSTRAINT "chk_wallet_amount" CHECK (amount > 0);
 ALTER TABLE "loyalty_transactions" ADD CONSTRAINT "chk_loyalty_points" CHECK (points <> 0);
-ALTER TABLE "addresses" ADD CONSTRAINT "chk_address_owner" CHECK (num_nonnulls(user_id, organization_id) = 1);
-ALTER TABLE "invitations" ADD CONSTRAINT "chk_invitation_target" CHECK (num_nonnulls(organization_id, seller_id) = 1);
-ALTER TABLE "approval_delegations" ADD CONSTRAINT "chk_delegation_dates" CHECK (starts_at < ends_at AND from_user_id <> to_user_id);
+ALTER TABLE "addresses" ADD CONSTRAINT "chk_address_owner" CHECK (num_nonnulls(user_id, company_id) = 1);
 ALTER TABLE "categories" ADD CONSTRAINT "chk_category_parent" CHECK (parent_id IS NULL OR parent_id <> id);
 ALTER TABLE "product_alerts" ADD CONSTRAINT "chk_alert_price" CHECK (target_price IS NULL OR target_price >= 0);
 ALTER TABLE "product_attribute_values" ADD CONSTRAINT "chk_pav_value" CHECK (num_nonnulls(option_id, value_text) = 1);
-ALTER TABLE "documents" ADD CONSTRAINT "chk_document_owner" CHECK (num_nonnulls(user_id, seller_id, organization_id, product_id) = 1);
+ALTER TABLE "documents" ADD CONSTRAINT "chk_document_owner" CHECK (num_nonnulls(user_id, seller_id, company_id, product_id) = 1);
 ALTER TABLE "platform_staff" ADD CONSTRAINT "chk_platform_staff_status" CHECK (status IN ('active','inactive','suspended'));
-ALTER TABLE "organization_members" ADD CONSTRAINT "chk_org_member_status" CHECK (status IN ('active','inactive','suspended'));
+ALTER TABLE "companies" ADD CONSTRAINT "chk_company_verification_status" CHECK (verification_status IN ('pending','verified','rejected'));
 ALTER TABLE "seller_members" ADD CONSTRAINT "chk_seller_member_status" CHECK (status IN ('active','inactive','suspended'));
 ALTER TABLE "rfq_sellers" ADD CONSTRAINT "chk_rfq_seller_status" CHECK (status IN ('invited','quoted','declined','expired'));
 ALTER TABLE "tickets" ADD CONSTRAINT "chk_ticket_status" CHECK (status IN ('open','pending','resolved','closed'));
@@ -1752,7 +1659,6 @@ ALTER TABLE "tickets" ADD CONSTRAINT "chk_ticket_priority" CHECK (priority IN ('
 ALTER TABLE "notifications" ADD CONSTRAINT "chk_notification_status" CHECK (status IN ('pending','sent','failed','read'));
 ALTER TABLE "outbox_events" ADD CONSTRAINT "chk_outbox_status" CHECK (status IN ('pending','published','failed'));
 ALTER TABLE "webhook_events" ADD CONSTRAINT "chk_webhook_status" CHECK (status IN ('received','processed','failed'));
-ALTER TABLE "approval_decisions" ADD CONSTRAINT "chk_decision" CHECK (decision IN ('approved','rejected','delegated'));
 ALTER TABLE "cancellation_requests" ADD CONSTRAINT "chk_cancellation_status" CHECK (status IN ('requested','approved','rejected','cancelled'));
 ALTER TABLE "promotions" ADD CONSTRAINT "chk_promotion_type" CHECK (type IN ('percent','fixed','free_shipping'));
 ALTER TABLE "orders" ADD CONSTRAINT "chk_order_channel" CHECK (channel IS NULL OR channel IN ('b2c','b2b'));
@@ -1768,21 +1674,10 @@ ALTER TABLE "role_permissions" ADD CONSTRAINT "fk_role_permissions_role_id" FORE
 ALTER TABLE "role_permissions" ADD CONSTRAINT "fk_role_permissions_permission_id" FOREIGN KEY ("permission_id") REFERENCES "permissions" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "platform_staff" ADD CONSTRAINT "fk_platform_staff_user_id" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "platform_staff" ADD CONSTRAINT "fk_platform_staff_role_id" FOREIGN KEY ("role_id") REFERENCES "roles" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "organizations" ADD CONSTRAINT "fk_organizations_verified_by_user_id" FOREIGN KEY ("verified_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
-ALTER TABLE "organizations" ADD CONSTRAINT "fk_organizations_created_by_user_id" FOREIGN KEY ("created_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "organization_branches" ADD CONSTRAINT "fk_organization_branches_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "organization_members" ADD CONSTRAINT "fk_organization_members_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE "organization_members" ADD CONSTRAINT "fk_organization_members_user_id" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE "organization_members" ADD CONSTRAINT "fk_organization_members_role_id" FOREIGN KEY ("role_id") REFERENCES "roles" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "organization_members" ADD CONSTRAINT "fk_organization_members_branch_id" FOREIGN KEY ("branch_id") REFERENCES "organization_branches" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "companies" ADD CONSTRAINT "fk_companies_verified_by_user_id" FOREIGN KEY ("verified_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
+ALTER TABLE "companies" ADD CONSTRAINT "fk_companies_created_by_user_id" FOREIGN KEY ("created_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "addresses" ADD CONSTRAINT "fk_addresses_user_id" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE "addresses" ADD CONSTRAINT "fk_addresses_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "addresses" ADD CONSTRAINT "fk_addresses_branch_id" FOREIGN KEY ("branch_id") REFERENCES "organization_branches" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_policies" ADD CONSTRAINT "fk_approval_policies_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_policies" ADD CONSTRAINT "fk_approval_policies_created_by_user_id" FOREIGN KEY ("created_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_policy_steps" ADD CONSTRAINT "fk_approval_policy_steps_policy_id" FOREIGN KEY ("policy_id") REFERENCES "approval_policies" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE "approval_policy_steps" ADD CONSTRAINT "fk_approval_policy_steps_approver_user_id" FOREIGN KEY ("approver_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_delegations" ADD CONSTRAINT "fk_approval_delegations_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "addresses" ADD CONSTRAINT "fk_addresses_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "sellers" ADD CONSTRAINT "fk_sellers_created_by_user_id" FOREIGN KEY ("created_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "seller_members" ADD CONSTRAINT "fk_seller_members_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "seller_members" ADD CONSTRAINT "fk_seller_members_user_id" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
@@ -1794,9 +1689,8 @@ ALTER TABLE "seller_payout_methods" ADD CONSTRAINT "fk_seller_payout_methods_sel
 ALTER TABLE "seller_payout_methods" ADD CONSTRAINT "fk_seller_payout_methods_verified_by_user_id" FOREIGN KEY ("verified_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "seller_policies" ADD CONSTRAINT "fk_seller_policies_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "seller_policies" ADD CONSTRAINT "fk_seller_policies_created_by_user_id" FOREIGN KEY ("created_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "invitations" ADD CONSTRAINT "fk_invitations_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "invitations" ADD CONSTRAINT "fk_invitations_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE "invitations" ADD CONSTRAINT "fk_invitations_invited_by_user_id" FOREIGN KEY ("invited_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "invitations" ADD CONSTRAINT "fk_invitations_invited_by_user_id" FOREIGN KEY ("invited_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "invitations" ADD CONSTRAINT "fk_invitations_accepted_by_user_id" FOREIGN KEY ("accepted_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "invitations" ADD CONSTRAINT "fk_invitations_role_id" FOREIGN KEY ("role_id") REFERENCES "roles" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "categories" ADD CONSTRAINT "fk_categories_parent_id" FOREIGN KEY ("parent_id") REFERENCES "categories" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
@@ -1823,8 +1717,8 @@ ALTER TABLE "listing_variants" ADD CONSTRAINT "fk_listing_variants_listing_id" F
 ALTER TABLE "listing_variants" ADD CONSTRAINT "fk_listing_variants_product_variant_id" FOREIGN KEY ("product_variant_id") REFERENCES "product_variants" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "price_tiers" ADD CONSTRAINT "fk_price_tiers_listing_variant_id" FOREIGN KEY ("listing_variant_id") REFERENCES "listing_variants" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "price_lists" ADD CONSTRAINT "fk_price_lists_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "price_list_organizations" ADD CONSTRAINT "fk_price_list_organizations_price_list_id" FOREIGN KEY ("price_list_id") REFERENCES "price_lists" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE "price_list_organizations" ADD CONSTRAINT "fk_price_list_organizations_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE "price_list_companies" ADD CONSTRAINT "fk_price_list_companies_price_list_id" FOREIGN KEY ("price_list_id") REFERENCES "price_lists" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE "price_list_companies" ADD CONSTRAINT "fk_price_list_companies_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "price_list_items" ADD CONSTRAINT "fk_price_list_items_price_list_id" FOREIGN KEY ("price_list_id") REFERENCES "price_lists" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "price_list_items" ADD CONSTRAINT "fk_price_list_items_listing_variant_id" FOREIGN KEY ("listing_variant_id") REFERENCES "listing_variants" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "warehouses" ADD CONSTRAINT "fk_warehouses_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
@@ -1857,8 +1751,7 @@ ALTER TABLE "carts" ADD CONSTRAINT "fk_carts_user_id" FOREIGN KEY ("user_id") RE
 ALTER TABLE "carts" ADD CONSTRAINT "fk_carts_promotion_id" FOREIGN KEY ("promotion_id") REFERENCES "promotions" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "cart_items" ADD CONSTRAINT "fk_cart_items_cart_id" FOREIGN KEY ("cart_id") REFERENCES "carts" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "cart_items" ADD CONSTRAINT "fk_cart_items_listing_variant_id" FOREIGN KEY ("listing_variant_id") REFERENCES "listing_variants" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "rfqs" ADD CONSTRAINT "fk_rfqs_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "rfqs" ADD CONSTRAINT "fk_rfqs_branch_id" FOREIGN KEY ("branch_id") REFERENCES "organization_branches" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "rfqs" ADD CONSTRAINT "fk_rfqs_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "rfq_addresses" ADD CONSTRAINT "fk_rfq_addresses_rfq_id" FOREIGN KEY ("rfq_id") REFERENCES "rfqs" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "rfq_items" ADD CONSTRAINT "fk_rfq_items_rfq_id" FOREIGN KEY ("rfq_id") REFERENCES "rfqs" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "rfq_items" ADD CONSTRAINT "fk_rfq_items_product_variant_id" FOREIGN KEY ("product_variant_id") REFERENCES "product_variants" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
@@ -1872,25 +1765,17 @@ ALTER TABLE "quotation_items" ADD CONSTRAINT "fk_quotation_items_rfq_item_id" FO
 ALTER TABLE "quotation_items" ADD CONSTRAINT "fk_quotation_items_unit_code" FOREIGN KEY ("unit_code") REFERENCES "units" ("code") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "quotation_items" ADD CONSTRAINT "fk_quotation_items_quotation_id" FOREIGN KEY ("quotation_id") REFERENCES "quotations" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "quotation_items" ADD CONSTRAINT "fk_quotation_items_listing_variant_id" FOREIGN KEY ("listing_variant_id") REFERENCES "listing_variants" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_purchase_orders_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_purchase_orders_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_purchase_orders_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_purchase_orders_currency_code" FOREIGN KEY ("currency_code") REFERENCES "currencies" ("code") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_purchase_orders_acknowledged_by_user_id" FOREIGN KEY ("acknowledged_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_purchase_orders_branch_id" FOREIGN KEY ("branch_id") REFERENCES "organization_branches" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_purchase_orders_quotation_id" FOREIGN KEY ("quotation_id") REFERENCES "quotations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "purchase_order_addresses" ADD CONSTRAINT "fk_purchase_order_addresses_purchase_order_id" FOREIGN KEY ("purchase_order_id") REFERENCES "purchase_orders" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "purchase_order_items" ADD CONSTRAINT "fk_purchase_order_items_unit_code" FOREIGN KEY ("unit_code") REFERENCES "units" ("code") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "purchase_order_items" ADD CONSTRAINT "fk_purchase_order_items_purchase_order_id" FOREIGN KEY ("purchase_order_id") REFERENCES "purchase_orders" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "purchase_order_items" ADD CONSTRAINT "fk_purchase_order_items_listing_variant_id" FOREIGN KEY ("listing_variant_id") REFERENCES "listing_variants" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_requests" ADD CONSTRAINT "fk_approval_requests_requested_by_user_id" FOREIGN KEY ("requested_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_requests" ADD CONSTRAINT "fk_approval_requests_purchase_order_id" FOREIGN KEY ("purchase_order_id") REFERENCES "purchase_orders" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_requests" ADD CONSTRAINT "fk_approval_requests_policy_id" FOREIGN KEY ("policy_id") REFERENCES "approval_policies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_decisions" ADD CONSTRAINT "fk_approval_decisions_approval_request_id" FOREIGN KEY ("approval_request_id") REFERENCES "approval_requests" ("id") ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE "approval_decisions" ADD CONSTRAINT "fk_approval_decisions_approver_user_id" FOREIGN KEY ("approver_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_decisions" ADD CONSTRAINT "fk_approval_decisions_on_behalf_of_user_id" FOREIGN KEY ("on_behalf_of_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "orders" ADD CONSTRAINT "fk_orders_buyer_user_id" FOREIGN KEY ("buyer_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "orders" ADD CONSTRAINT "fk_orders_currency_code" FOREIGN KEY ("currency_code") REFERENCES "currencies" ("code") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "orders" ADD CONSTRAINT "fk_orders_branch_id" FOREIGN KEY ("branch_id") REFERENCES "organization_branches" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "order_addresses" ADD CONSTRAINT "fk_order_addresses_order_id" FOREIGN KEY ("order_id") REFERENCES "orders" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "seller_orders" ADD CONSTRAINT "fk_seller_orders_order_id" FOREIGN KEY ("order_id") REFERENCES "orders" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "seller_orders" ADD CONSTRAINT "fk_seller_orders_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
@@ -1954,7 +1839,7 @@ ALTER TABLE "seller_ledger_entries" ADD CONSTRAINT "fk_seller_ledger_entries_cre
 ALTER TABLE "seller_ledger_entries" ADD CONSTRAINT "fk_seller_ledger_entries_seller_order_id" FOREIGN KEY ("seller_order_id") REFERENCES "seller_orders" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "seller_ledger_entries" ADD CONSTRAINT "fk_seller_ledger_entries_payout_id" FOREIGN KEY ("payout_id") REFERENCES "payouts" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "credit_accounts" ADD CONSTRAINT "fk_credit_accounts_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "credit_accounts" ADD CONSTRAINT "fk_credit_accounts_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "credit_accounts" ADD CONSTRAINT "fk_credit_accounts_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "credit_accounts" ADD CONSTRAINT "fk_credit_accounts_currency_code" FOREIGN KEY ("currency_code") REFERENCES "currencies" ("code") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "credit_accounts" ADD CONSTRAINT "fk_credit_accounts_approved_by_user_id" FOREIGN KEY ("approved_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "receivables" ADD CONSTRAINT "fk_receivables_credit_account_id" FOREIGN KEY ("credit_account_id") REFERENCES "credit_accounts" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
@@ -1968,7 +1853,7 @@ ALTER TABLE "loyalty_transactions" ADD CONSTRAINT "fk_loyalty_transactions_order
 ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_document_type_code" FOREIGN KEY ("document_type_code") REFERENCES "document_types" ("code") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_user_id" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_product_id" FOREIGN KEY ("product_id") REFERENCES "products" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_reviewed_by_user_id" FOREIGN KEY ("reviewed_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "documents" ADD CONSTRAINT "fk_documents_replaces_document_id" FOREIGN KEY ("replaces_document_id") REFERENCES "documents" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
@@ -1992,7 +1877,7 @@ ALTER TABLE "wishlist_items" ADD CONSTRAINT "fk_wishlist_items_product_id" FOREI
 ALTER TABLE "product_alerts" ADD CONSTRAINT "fk_product_alerts_user_id" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "product_alerts" ADD CONSTRAINT "fk_product_alerts_listing_variant_id" FOREIGN KEY ("listing_variant_id") REFERENCES "listing_variants" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "tickets" ADD CONSTRAINT "fk_tickets_opened_by_user_id" FOREIGN KEY ("opened_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "tickets" ADD CONSTRAINT "fk_tickets_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "tickets" ADD CONSTRAINT "fk_tickets_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "tickets" ADD CONSTRAINT "fk_tickets_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "tickets" ADD CONSTRAINT "fk_tickets_order_id" FOREIGN KEY ("order_id") REFERENCES "orders" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "tickets" ADD CONSTRAINT "fk_tickets_seller_order_id" FOREIGN KEY ("seller_order_id") REFERENCES "seller_orders" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
@@ -2008,9 +1893,7 @@ ALTER TABLE "notification_preferences" ADD CONSTRAINT "fk_notification_preferenc
 ALTER TABLE "platform_settings" ADD CONSTRAINT "fk_platform_settings_updated_by_user_id" FOREIGN KEY ("updated_by_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "audit_logs" ADD CONSTRAINT "fk_audit_logs_actor_user_id" FOREIGN KEY ("actor_user_id") REFERENCES "users" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "audit_logs" ADD CONSTRAINT "fk_audit_logs_seller_id" FOREIGN KEY ("seller_id") REFERENCES "sellers" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
-ALTER TABLE "audit_logs" ADD CONSTRAINT "fk_audit_logs_organization_id" FOREIGN KEY ("organization_id") REFERENCES "organizations" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
-ALTER TABLE "organization_members" ADD CONSTRAINT "fk_tenant_organization_members_branch_id_organization_id" FOREIGN KEY ("branch_id", "organization_id") REFERENCES "organization_branches" ("id", "organization_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "addresses" ADD CONSTRAINT "fk_tenant_addresses_branch_id_organization_id" FOREIGN KEY ("branch_id", "organization_id") REFERENCES "organization_branches" ("id", "organization_id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "audit_logs" ADD CONSTRAINT "fk_audit_logs_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "listing_variants" ADD CONSTRAINT "fk_tenant_listing_variants_listing_id_seller_id" FOREIGN KEY ("listing_id", "seller_id") REFERENCES "listings" ("id", "seller_id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "listing_variants" ADD CONSTRAINT "fk_tenant_listing_variants_product_variant_id_product_id" FOREIGN KEY ("product_variant_id", "product_id") REFERENCES "product_variants" ("id", "product_id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "seller_orders" ADD CONSTRAINT "fk_tenant_seller_orders_purchase_order_id_seller_id" FOREIGN KEY ("purchase_order_id", "seller_id") REFERENCES "purchase_orders" ("id", "seller_id") ON UPDATE CASCADE ON DELETE RESTRICT;
@@ -2046,15 +1929,10 @@ ALTER TABLE "invoices" ADD CONSTRAINT "fk_tenant_invoices_seller_order_id_curren
 ALTER TABLE "refunds" ADD CONSTRAINT "fk_tenant_refunds_payment_id_currency_code" FOREIGN KEY ("payment_id", "currency_code") REFERENCES "payments" ("id", "currency_code") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "product_attribute_values" ADD CONSTRAINT "fk_tenant_product_attribute_values_variant_id_product_id" FOREIGN KEY ("variant_id", "product_id") REFERENCES "product_variants" ("id", "product_id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "product_attribute_values" ADD CONSTRAINT "fk_tenant_product_attribute_values_option_id_attribute_id" FOREIGN KEY ("option_id", "attribute_id") REFERENCES "attribute_options" ("id", "attribute_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_requests" ADD CONSTRAINT "fk_tenant_approval_requests_organization_id_policy_id" FOREIGN KEY ("organization_id", "policy_id") REFERENCES "approval_policies" ("organization_id", "id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_requests" ADD CONSTRAINT "fk_tenant_approval_requests_organization_id_purcha_1rk3kzc" FOREIGN KEY ("organization_id", "purchase_order_id") REFERENCES "purchase_orders" ("organization_id", "id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_requests" ADD CONSTRAINT "fk_tenant_approval_requests_organization_id_reques_snbsp6" FOREIGN KEY ("organization_id", "requested_by_user_id") REFERENCES "organization_members" ("organization_id", "user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_delegations" ADD CONSTRAINT "fk_tenant_approval_delegations_organization_id_from_user_id" FOREIGN KEY ("organization_id", "from_user_id") REFERENCES "organization_members" ("organization_id", "user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "approval_delegations" ADD CONSTRAINT "fk_tenant_approval_delegations_organization_id_to_user_id" FOREIGN KEY ("organization_id", "to_user_id") REFERENCES "organization_members" ("organization_id", "user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_tenant_purchase_orders_organization_id_created_by_user_id" FOREIGN KEY ("organization_id", "created_by_user_id") REFERENCES "organization_members" ("organization_id", "user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "rfqs" ADD CONSTRAINT "fk_tenant_rfqs_organization_id_created_by_user_id" FOREIGN KEY ("organization_id", "created_by_user_id") REFERENCES "organization_members" ("organization_id", "user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "orders" ADD CONSTRAINT "fk_tenant_orders_organization_id_buyer_user_id" FOREIGN KEY ("organization_id", "buyer_user_id") REFERENCES "organization_members" ("organization_id", "user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
-ALTER TABLE "carts" ADD CONSTRAINT "fk_tenant_carts_organization_id_user_id" FOREIGN KEY ("organization_id", "user_id") REFERENCES "organization_members" ("organization_id", "user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "purchase_orders" ADD CONSTRAINT "fk_tenant_purchase_orders_company_id_created_by_user_id" FOREIGN KEY ("company_id", "created_by_user_id") REFERENCES "companies" ("id", "created_by_user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "rfqs" ADD CONSTRAINT "fk_tenant_rfqs_company_id_created_by_user_id" FOREIGN KEY ("company_id", "created_by_user_id") REFERENCES "companies" ("id", "created_by_user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "orders" ADD CONSTRAINT "fk_tenant_orders_company_id_buyer_user_id" FOREIGN KEY ("company_id", "buyer_user_id") REFERENCES "companies" ("id", "created_by_user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE "carts" ADD CONSTRAINT "fk_tenant_carts_company_id_user_id" FOREIGN KEY ("company_id", "user_id") REFERENCES "companies" ("id", "created_by_user_id") ON UPDATE CASCADE ON DELETE RESTRICT;
 
 ALTER TABLE "mfa_backup_codes" ADD CONSTRAINT "fk_mfa_backup_codes_user_id" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE "user_roles" ADD CONSTRAINT "fk_user_roles_user_id" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON UPDATE CASCADE ON DELETE CASCADE;
@@ -2070,21 +1948,10 @@ CREATE INDEX IF NOT EXISTS "idx_role_permissions_role_id" ON "role_permissions" 
 CREATE INDEX IF NOT EXISTS "idx_role_permissions_permission_id" ON "role_permissions" ("permission_id");
 CREATE INDEX IF NOT EXISTS "idx_platform_staff_user_id" ON "platform_staff" ("user_id");
 CREATE INDEX IF NOT EXISTS "idx_platform_staff_role_id" ON "platform_staff" ("role_id");
-CREATE INDEX IF NOT EXISTS "idx_organizations_verified_by_user_id" ON "organizations" ("verified_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_organizations_created_by_user_id" ON "organizations" ("created_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_organization_branches_organization_id" ON "organization_branches" ("organization_id");
-CREATE INDEX IF NOT EXISTS "idx_organization_members_organization_id" ON "organization_members" ("organization_id");
-CREATE INDEX IF NOT EXISTS "idx_organization_members_user_id" ON "organization_members" ("user_id");
-CREATE INDEX IF NOT EXISTS "idx_organization_members_role_id" ON "organization_members" ("role_id");
-CREATE INDEX IF NOT EXISTS "idx_organization_members_branch_id" ON "organization_members" ("branch_id");
+CREATE INDEX IF NOT EXISTS "idx_companies_verified_by_user_id" ON "companies" ("verified_by_user_id");
+CREATE INDEX IF NOT EXISTS "idx_companies_verification_status" ON "companies" ("verification_status");
 CREATE INDEX IF NOT EXISTS "idx_addresses_user_id" ON "addresses" ("user_id");
-CREATE INDEX IF NOT EXISTS "idx_addresses_organization_id" ON "addresses" ("organization_id");
-CREATE INDEX IF NOT EXISTS "idx_addresses_branch_id" ON "addresses" ("branch_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_policies_organization_id" ON "approval_policies" ("organization_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_policies_created_by_user_id" ON "approval_policies" ("created_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_policy_steps_policy_id" ON "approval_policy_steps" ("policy_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_policy_steps_approver_user_id" ON "approval_policy_steps" ("approver_user_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_delegations_organization_id" ON "approval_delegations" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_addresses_company_id" ON "addresses" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_sellers_created_by_user_id" ON "sellers" ("created_by_user_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_members_seller_id" ON "seller_members" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_members_user_id" ON "seller_members" ("user_id");
@@ -2096,7 +1963,6 @@ CREATE INDEX IF NOT EXISTS "idx_seller_payout_methods_seller_id" ON "seller_payo
 CREATE INDEX IF NOT EXISTS "idx_seller_payout_methods_verified_by_user_id" ON "seller_payout_methods" ("verified_by_user_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_policies_seller_id" ON "seller_policies" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_policies_created_by_user_id" ON "seller_policies" ("created_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_invitations_organization_id" ON "invitations" ("organization_id");
 CREATE INDEX IF NOT EXISTS "idx_invitations_seller_id" ON "invitations" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_invitations_invited_by_user_id" ON "invitations" ("invited_by_user_id");
 CREATE INDEX IF NOT EXISTS "idx_invitations_accepted_by_user_id" ON "invitations" ("accepted_by_user_id");
@@ -2125,8 +1991,8 @@ CREATE INDEX IF NOT EXISTS "idx_listing_variants_listing_id" ON "listing_variant
 CREATE INDEX IF NOT EXISTS "idx_listing_variants_product_variant_id" ON "listing_variants" ("product_variant_id");
 CREATE INDEX IF NOT EXISTS "idx_price_tiers_listing_variant_id" ON "price_tiers" ("listing_variant_id");
 CREATE INDEX IF NOT EXISTS "idx_price_lists_seller_id" ON "price_lists" ("seller_id");
-CREATE INDEX IF NOT EXISTS "idx_price_list_organizations_price_list_id" ON "price_list_organizations" ("price_list_id");
-CREATE INDEX IF NOT EXISTS "idx_price_list_organizations_organization_id" ON "price_list_organizations" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_price_list_companies_price_list_id" ON "price_list_companies" ("price_list_id");
+CREATE INDEX IF NOT EXISTS "idx_price_list_companies_company_id" ON "price_list_companies" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_price_list_items_price_list_id" ON "price_list_items" ("price_list_id");
 CREATE INDEX IF NOT EXISTS "idx_price_list_items_listing_variant_id" ON "price_list_items" ("listing_variant_id");
 CREATE INDEX IF NOT EXISTS "idx_warehouses_seller_id" ON "warehouses" ("seller_id");
@@ -2159,8 +2025,7 @@ CREATE INDEX IF NOT EXISTS "idx_carts_user_id" ON "carts" ("user_id");
 CREATE INDEX IF NOT EXISTS "idx_carts_promotion_id" ON "carts" ("promotion_id");
 CREATE INDEX IF NOT EXISTS "idx_cart_items_cart_id" ON "cart_items" ("cart_id");
 CREATE INDEX IF NOT EXISTS "idx_cart_items_listing_variant_id" ON "cart_items" ("listing_variant_id");
-CREATE INDEX IF NOT EXISTS "idx_rfqs_organization_id" ON "rfqs" ("organization_id");
-CREATE INDEX IF NOT EXISTS "idx_rfqs_branch_id" ON "rfqs" ("branch_id");
+CREATE INDEX IF NOT EXISTS "idx_rfqs_company_id" ON "rfqs" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_rfq_addresses_rfq_id" ON "rfq_addresses" ("rfq_id");
 CREATE INDEX IF NOT EXISTS "idx_rfq_items_rfq_id" ON "rfq_items" ("rfq_id");
 CREATE INDEX IF NOT EXISTS "idx_rfq_items_product_variant_id" ON "rfq_items" ("product_variant_id");
@@ -2174,25 +2039,17 @@ CREATE INDEX IF NOT EXISTS "idx_quotation_items_rfq_item_id" ON "quotation_items
 CREATE INDEX IF NOT EXISTS "idx_quotation_items_unit_code" ON "quotation_items" ("unit_code");
 CREATE INDEX IF NOT EXISTS "idx_quotation_items_quotation_id" ON "quotation_items" ("quotation_id");
 CREATE INDEX IF NOT EXISTS "idx_quotation_items_listing_variant_id" ON "quotation_items" ("listing_variant_id");
-CREATE INDEX IF NOT EXISTS "idx_purchase_orders_organization_id" ON "purchase_orders" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_purchase_orders_company_id" ON "purchase_orders" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_purchase_orders_seller_id" ON "purchase_orders" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_purchase_orders_currency_code" ON "purchase_orders" ("currency_code");
 CREATE INDEX IF NOT EXISTS "idx_purchase_orders_acknowledged_by_user_id" ON "purchase_orders" ("acknowledged_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_purchase_orders_branch_id" ON "purchase_orders" ("branch_id");
 CREATE INDEX IF NOT EXISTS "idx_purchase_orders_quotation_id" ON "purchase_orders" ("quotation_id");
 CREATE INDEX IF NOT EXISTS "idx_purchase_order_addresses_purchase_order_id" ON "purchase_order_addresses" ("purchase_order_id");
 CREATE INDEX IF NOT EXISTS "idx_purchase_order_items_unit_code" ON "purchase_order_items" ("unit_code");
 CREATE INDEX IF NOT EXISTS "idx_purchase_order_items_purchase_order_id" ON "purchase_order_items" ("purchase_order_id");
 CREATE INDEX IF NOT EXISTS "idx_purchase_order_items_listing_variant_id" ON "purchase_order_items" ("listing_variant_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_requests_requested_by_user_id" ON "approval_requests" ("requested_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_requests_purchase_order_id" ON "approval_requests" ("purchase_order_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_requests_policy_id" ON "approval_requests" ("policy_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_decisions_approval_request_id" ON "approval_decisions" ("approval_request_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_decisions_approver_user_id" ON "approval_decisions" ("approver_user_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_decisions_on_behalf_of_user_id" ON "approval_decisions" ("on_behalf_of_user_id");
 CREATE INDEX IF NOT EXISTS "idx_orders_buyer_user_id" ON "orders" ("buyer_user_id");
 CREATE INDEX IF NOT EXISTS "idx_orders_currency_code" ON "orders" ("currency_code");
-CREATE INDEX IF NOT EXISTS "idx_orders_branch_id" ON "orders" ("branch_id");
 CREATE INDEX IF NOT EXISTS "idx_order_addresses_order_id" ON "order_addresses" ("order_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_orders_order_id" ON "seller_orders" ("order_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_orders_seller_id" ON "seller_orders" ("seller_id");
@@ -2256,7 +2113,7 @@ CREATE INDEX IF NOT EXISTS "idx_seller_ledger_entries_created_by_user_id" ON "se
 CREATE INDEX IF NOT EXISTS "idx_seller_ledger_entries_seller_order_id" ON "seller_ledger_entries" ("seller_order_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_ledger_entries_payout_id" ON "seller_ledger_entries" ("payout_id");
 CREATE INDEX IF NOT EXISTS "idx_credit_accounts_seller_id" ON "credit_accounts" ("seller_id");
-CREATE INDEX IF NOT EXISTS "idx_credit_accounts_organization_id" ON "credit_accounts" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_credit_accounts_company_id" ON "credit_accounts" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_credit_accounts_currency_code" ON "credit_accounts" ("currency_code");
 CREATE INDEX IF NOT EXISTS "idx_credit_accounts_approved_by_user_id" ON "credit_accounts" ("approved_by_user_id");
 CREATE INDEX IF NOT EXISTS "idx_receivables_credit_account_id" ON "receivables" ("credit_account_id");
@@ -2270,7 +2127,7 @@ CREATE INDEX IF NOT EXISTS "idx_loyalty_transactions_order_id" ON "loyalty_trans
 CREATE INDEX IF NOT EXISTS "idx_documents_document_type_code" ON "documents" ("document_type_code");
 CREATE INDEX IF NOT EXISTS "idx_documents_user_id" ON "documents" ("user_id");
 CREATE INDEX IF NOT EXISTS "idx_documents_seller_id" ON "documents" ("seller_id");
-CREATE INDEX IF NOT EXISTS "idx_documents_organization_id" ON "documents" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_documents_company_id" ON "documents" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_documents_product_id" ON "documents" ("product_id");
 CREATE INDEX IF NOT EXISTS "idx_documents_reviewed_by_user_id" ON "documents" ("reviewed_by_user_id");
 CREATE INDEX IF NOT EXISTS "idx_documents_replaces_document_id" ON "documents" ("replaces_document_id");
@@ -2294,7 +2151,7 @@ CREATE INDEX IF NOT EXISTS "idx_wishlist_items_product_id" ON "wishlist_items" (
 CREATE INDEX IF NOT EXISTS "idx_product_alerts_user_id" ON "product_alerts" ("user_id");
 CREATE INDEX IF NOT EXISTS "idx_product_alerts_listing_variant_id" ON "product_alerts" ("listing_variant_id");
 CREATE INDEX IF NOT EXISTS "idx_tickets_opened_by_user_id" ON "tickets" ("opened_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_tickets_organization_id" ON "tickets" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_tickets_company_id" ON "tickets" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_tickets_seller_id" ON "tickets" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_tickets_order_id" ON "tickets" ("order_id");
 CREATE INDEX IF NOT EXISTS "idx_tickets_seller_order_id" ON "tickets" ("seller_order_id");
@@ -2310,9 +2167,7 @@ CREATE INDEX IF NOT EXISTS "idx_notification_preferences_user_id" ON "notificati
 CREATE INDEX IF NOT EXISTS "idx_platform_settings_updated_by_user_id" ON "platform_settings" ("updated_by_user_id");
 CREATE INDEX IF NOT EXISTS "idx_audit_logs_actor_user_id" ON "audit_logs" ("actor_user_id");
 CREATE INDEX IF NOT EXISTS "idx_audit_logs_seller_id" ON "audit_logs" ("seller_id");
-CREATE INDEX IF NOT EXISTS "idx_audit_logs_organization_id" ON "audit_logs" ("organization_id");
-CREATE INDEX IF NOT EXISTS "idx_organization_members_branch_id_organization_id" ON "organization_members" ("branch_id", "organization_id");
-CREATE INDEX IF NOT EXISTS "idx_addresses_branch_id_organization_id" ON "addresses" ("branch_id", "organization_id");
+CREATE INDEX IF NOT EXISTS "idx_audit_logs_company_id" ON "audit_logs" ("company_id");
 CREATE INDEX IF NOT EXISTS "idx_listing_variants_listing_id_seller_id" ON "listing_variants" ("listing_id", "seller_id");
 CREATE INDEX IF NOT EXISTS "idx_listing_variants_product_variant_id_product_id" ON "listing_variants" ("product_variant_id", "product_id");
 CREATE INDEX IF NOT EXISTS "idx_seller_orders_purchase_order_id_seller_id" ON "seller_orders" ("purchase_order_id", "seller_id");
@@ -2348,15 +2203,10 @@ CREATE INDEX IF NOT EXISTS "idx_invoices_seller_order_id_currency_code" ON "invo
 CREATE INDEX IF NOT EXISTS "idx_refunds_payment_id_currency_code" ON "refunds" ("payment_id", "currency_code");
 CREATE INDEX IF NOT EXISTS "idx_product_attribute_values_variant_id_product_id" ON "product_attribute_values" ("variant_id", "product_id");
 CREATE INDEX IF NOT EXISTS "idx_product_attribute_values_option_id_attribute_id" ON "product_attribute_values" ("option_id", "attribute_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_requests_organization_id_policy_id" ON "approval_requests" ("organization_id", "policy_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_requests_organization_id_purchase_order_id" ON "approval_requests" ("organization_id", "purchase_order_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_requests_organization_id_requested_by_user_id" ON "approval_requests" ("organization_id", "requested_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_delegations_organization_id_from_user_id" ON "approval_delegations" ("organization_id", "from_user_id");
-CREATE INDEX IF NOT EXISTS "idx_approval_delegations_organization_id_to_user_id" ON "approval_delegations" ("organization_id", "to_user_id");
-CREATE INDEX IF NOT EXISTS "idx_purchase_orders_organization_id_created_by_user_id" ON "purchase_orders" ("organization_id", "created_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_rfqs_organization_id_created_by_user_id" ON "rfqs" ("organization_id", "created_by_user_id");
-CREATE INDEX IF NOT EXISTS "idx_orders_organization_id_buyer_user_id" ON "orders" ("organization_id", "buyer_user_id");
-CREATE INDEX IF NOT EXISTS "idx_carts_organization_id_user_id" ON "carts" ("organization_id", "user_id");
+CREATE INDEX IF NOT EXISTS "idx_purchase_orders_company_id_created_by_user_id" ON "purchase_orders" ("company_id", "created_by_user_id");
+CREATE INDEX IF NOT EXISTS "idx_rfqs_company_id_created_by_user_id" ON "rfqs" ("company_id", "created_by_user_id");
+CREATE INDEX IF NOT EXISTS "idx_orders_company_id_buyer_user_id" ON "orders" ("company_id", "buyer_user_id");
+CREATE INDEX IF NOT EXISTS "idx_carts_company_id_user_id" ON "carts" ("company_id", "user_id");
 
 CREATE INDEX IF NOT EXISTS "idx_query_users_email" ON "users" ("email");
 CREATE INDEX IF NOT EXISTS "idx_query_users_phone" ON "users" ("phone");
@@ -2405,16 +2255,10 @@ DROP TRIGGER IF EXISTS "trg_updated_roles_at" ON "roles";
 CREATE TRIGGER "trg_updated_roles_at" BEFORE UPDATE ON "roles" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS "trg_updated_platform_staff_at" ON "platform_staff";
 CREATE TRIGGER "trg_updated_platform_staff_at" BEFORE UPDATE ON "platform_staff" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-DROP TRIGGER IF EXISTS "trg_updated_organizations_at" ON "organizations";
-CREATE TRIGGER "trg_updated_organizations_at" BEFORE UPDATE ON "organizations" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-DROP TRIGGER IF EXISTS "trg_updated_organization_branches_at" ON "organization_branches";
-CREATE TRIGGER "trg_updated_organization_branches_at" BEFORE UPDATE ON "organization_branches" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-DROP TRIGGER IF EXISTS "trg_updated_organization_members_at" ON "organization_members";
-CREATE TRIGGER "trg_updated_organization_members_at" BEFORE UPDATE ON "organization_members" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+DROP TRIGGER IF EXISTS "trg_updated_companies_at" ON "companies";
+CREATE TRIGGER "trg_updated_companies_at" BEFORE UPDATE ON "companies" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS "trg_updated_addresses_at" ON "addresses";
 CREATE TRIGGER "trg_updated_addresses_at" BEFORE UPDATE ON "addresses" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-DROP TRIGGER IF EXISTS "trg_updated_approval_policies_at" ON "approval_policies";
-CREATE TRIGGER "trg_updated_approval_policies_at" BEFORE UPDATE ON "approval_policies" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS "trg_updated_sellers_at" ON "sellers";
 CREATE TRIGGER "trg_updated_sellers_at" BEFORE UPDATE ON "sellers" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS "trg_updated_seller_members_at" ON "seller_members";
@@ -2469,8 +2313,6 @@ DROP TRIGGER IF EXISTS "trg_updated_quotations_at" ON "quotations";
 CREATE TRIGGER "trg_updated_quotations_at" BEFORE UPDATE ON "quotations" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS "trg_updated_purchase_orders_at" ON "purchase_orders";
 CREATE TRIGGER "trg_updated_purchase_orders_at" BEFORE UPDATE ON "purchase_orders" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-DROP TRIGGER IF EXISTS "trg_updated_approval_requests_at" ON "approval_requests";
-CREATE TRIGGER "trg_updated_approval_requests_at" BEFORE UPDATE ON "approval_requests" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS "trg_updated_orders_at" ON "orders";
 CREATE TRIGGER "trg_updated_orders_at" BEFORE UPDATE ON "orders" FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS "trg_updated_seller_orders_at" ON "seller_orders";

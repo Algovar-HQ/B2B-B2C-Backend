@@ -51,13 +51,36 @@ export class SmsService {
     this.logger.log(`Sent SMS OTP via webhook provider (ending=${phone.slice(-4)})`);
   }
 
-  async sendOrganizationInvitationSms(
+  async sendSellerInvitationSms(
     phone: string,
-    organizationName: string,
+    storeName: string,
     token: string,
     expiresInHours: number,
   ): Promise<void> {
-    const message = `${this.config.appName}: You are invited to join ${organizationName}. Token: ${token}. Expires in ${expiresInHours}h.`;
+    await this.sendInvitationSms(phone, storeName, token, expiresInHours);
+  }
+
+  async sendPlatformInvitationSms(
+    phone: string,
+    roleName: string,
+    token: string,
+    expiresInHours: number,
+  ): Promise<void> {
+    await this.sendInvitationSms(
+      phone,
+      `${this.config.appName} platform team (${roleName})`,
+      token,
+      expiresInHours,
+    );
+  }
+
+  private async sendInvitationSms(
+    phone: string,
+    entityName: string,
+    token: string,
+    expiresInHours: number,
+  ): Promise<void> {
+    const message = `${this.config.appName}: You are invited to join ${entityName}. Token: ${token}. Expires in ${expiresInHours}h.`;
 
     if (this.config.smsProvider === 'log') {
       this.logger.log(
