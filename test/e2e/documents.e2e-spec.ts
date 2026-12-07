@@ -544,6 +544,9 @@ function createDocumentsTestPrismaMock() {
         const created = {
           id: documentSeq++,
           ...data,
+          userId: data.userId ?? null,
+          sellerId: data.sellerId ?? null,
+          companyId: data.companyId ?? null,
           reviewedByUserId: null,
           reviewedAt: null,
           reviewNote: null,

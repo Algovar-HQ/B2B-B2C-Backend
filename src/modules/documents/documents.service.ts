@@ -602,7 +602,9 @@ export class DocumentsService {
       const doc = await tx.document.create({
         data: {
           documentTypeCode: item.documentTypeCode,
-          ...(ownerType === 'seller' ? { sellerId: ownerId } : { companyId: ownerId }),
+          userId: null,
+          sellerId: ownerType === 'seller' ? ownerId : null,
+          companyId: ownerType === 'company' ? ownerId : null,
           status: 'pending',
           fileName: item.validated.fileName,
           storageKey,
