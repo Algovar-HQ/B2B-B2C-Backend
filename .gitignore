@@ -21,4 +21,4 @@ logs/
 src/generated/
 
 # Uploaded local private documents
-storage/
+/storage/
