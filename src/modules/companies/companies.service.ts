@@ -1,10 +1,16 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
-import { type Company, Prisma } from '@prisma/client';
+import { type Company, type Document, Prisma } from '@prisma/client';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
+import {
+  type CompanyUploadFileFields,
+  DocumentsService,
+  type PreparedOwnerDocument,
+} from '../documents/documents.service';
+import { type UploadedDocumentFile } from '../documents/dto/document.dto';
 import {
   type CompanyDto,
   type CreateCompanyInput,
@@ -21,6 +27,7 @@ export class CompaniesService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly auditLog?: AuditLogService,
+    @Optional() private readonly documentsService?: DocumentsService,
   ) {}
 
   parseId(rawId: string, label = 'ID'): bigint {
@@ -34,7 +41,11 @@ export class CompaniesService {
     return BigInt(rawId);
   }
 
-  async createCompany(rawUserId: string, input: CreateCompanyInput): Promise<CompanyDto> {
+  async createCompany(
+    rawUserId: string,
+    input: CreateCompanyInput,
+    files?: CompanyUploadFileFields,
+  ): Promise<CompanyDto> {
     const userId = this.parseId(rawUserId, 'user ID');
 
     const user = await this.prisma.user.findUnique({
@@ -76,25 +87,66 @@ export class CompaniesService {
       });
     }
 
+    const preparedDocs: PreparedOwnerDocument[] = this.documentsService
+      ? await this.documentsService.prepareOwnerCreationDocuments(
+          'company',
+          files as Partial<Record<string, UploadedDocumentFile[]>> | undefined,
+          input.country_code,
+        )
+      : [];
+
+    const companyData = {
+      legalName: input.legal_name,
+      tradingName: input.trading_name ?? null,
+      taxId: input.tax_id ?? null,
+      vatNumber: input.vat_number ?? null,
+      tradeLicenseNumber: input.trade_license_number ?? null,
+      email: input.email ?? null,
+      phone: input.phone ?? null,
+      countryCode: input.country_code,
+      defaultCurrencyCode: input.default_currency_code,
+      defaultLocale: input.default_locale ?? null,
+      timezone: input.timezone ?? null,
+      createdByUserId: userId,
+    };
+
     let created: Company;
+    let documents: Document[] = [];
+    const writtenStorageKeys: string[] = [];
+
     try {
-      created = await this.prisma.company.create({
-        data: {
-          legalName: input.legal_name,
-          tradingName: input.trading_name ?? null,
-          taxId: input.tax_id ?? null,
-          vatNumber: input.vat_number ?? null,
-          tradeLicenseNumber: input.trade_license_number ?? null,
-          email: input.email ?? null,
-          phone: input.phone ?? null,
-          countryCode: input.country_code,
-          defaultCurrencyCode: input.default_currency_code,
-          defaultLocale: input.default_locale ?? null,
-          timezone: input.timezone ?? null,
-          createdByUserId: userId,
-        },
-      });
+      if (preparedDocs.length > 0 && this.documentsService) {
+        const txResult = await this.prisma.$transaction(async (tx) => {
+          const dupCheck = await tx.company.findUnique({
+            where: { createdByUserId: userId },
+            select: { id: true },
+          });
+          if (dupCheck) {
+            throw new AppException({
+              statusCode: HttpStatus.CONFLICT,
+              code: ErrorCode.CONFLICT,
+              message: 'User already owns a company',
+            });
+          }
+
+          const companyRow = await tx.company.create({ data: companyData });
+          const docRows = await this.documentsService!.persistOwnerCreationDocumentsTx(
+            tx,
+            'company',
+            companyRow.id,
+            userId,
+            preparedDocs,
+            writtenStorageKeys,
+          );
+          return { companyRow, docRows };
+        });
+        created = txResult.companyRow;
+        documents = txResult.docRows;
+      } else {
+        created = await this.prisma.company.create({ data: companyData });
+      }
     } catch (error) {
+      await this.documentsService?.cleanupStorageKeys(writtenStorageKeys);
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
@@ -110,11 +162,16 @@ export class CompaniesService {
       action: 'COMPANY_CREATED',
       entityType: 'company',
       entityId: created.id.toString(),
-      newValues: { legal_name: created.legalName },
+      newValues: {
+        legal_name: created.legalName,
+        uploaded_documents_count: documents.length,
+      },
     });
 
-    this.logger.log(`Created company ${created.id.toString()} by user ${rawUserId}`);
-    return this.toCompanyDto(created);
+    this.logger.log(
+      `Created company ${created.id.toString()} by user ${rawUserId} (${documents.length} documents)`,
+    );
+    return this.toCompanyDto(created, documents);
   }
 
   async getMyCompany(rawUserId: string): Promise<CompanyDto> {
@@ -260,7 +317,7 @@ export class CompaniesService {
     }
   }
 
-  private toCompanyDto(company: Company): CompanyDto {
+  private toCompanyDto(company: Company, documents?: Document[]): CompanyDto {
     return {
       id: company.id.toString(),
       legal_name: company.legalName,
@@ -285,6 +342,9 @@ export class CompaniesService {
       created_by_user_id: company.createdByUserId.toString(),
       created_at: company.createdAt.toISOString(),
       updated_at: company.updatedAt.toISOString(),
+      ...(documents && documents.length > 0 && this.documentsService
+        ? { documents: documents.map((d) => this.documentsService!.toDocumentDto(d)) }
+        : {}),
     };
   }
 }

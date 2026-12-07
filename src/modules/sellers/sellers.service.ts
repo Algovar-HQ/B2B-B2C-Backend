@@ -24,9 +24,10 @@ import { AuthService } from '../auth/auth.service';
 import { encryptSecret } from '../auth/utils/crypto-secret.util';
 import {
   DocumentsService,
-  type PreparedSellerDocument,
+  type PreparedOwnerDocument,
   type SellerUploadFileFields,
 } from '../documents/documents.service';
+import { type UploadedDocumentFile } from '../documents/dto/document.dto';
 import { EmailService } from '../notifications/email.service';
 import { SmsService } from '../notifications/sms.service';
 import {
@@ -134,8 +135,12 @@ export class SellersService {
       });
     }
 
-    const preparedDocs: PreparedSellerDocument[] = this.documentsService
-      ? await this.documentsService.prepareSellerCreationDocuments(files, input.country_code)
+    const preparedDocs: PreparedOwnerDocument[] = this.documentsService
+      ? await this.documentsService.prepareOwnerCreationDocuments(
+          'seller',
+          files as Partial<Record<string, UploadedDocumentFile[]>> | undefined,
+          input.country_code,
+        )
       : [];
 
     const writtenStorageKeys: string[] = [];
@@ -211,8 +216,9 @@ export class SellersService {
 
         const createdDocs =
           preparedDocs.length > 0 && this.documentsService
-            ? await this.documentsService.persistSellerCreationDocumentsTx(
+            ? await this.documentsService.persistOwnerCreationDocumentsTx(
                 tx,
+                'seller',
                 createdSeller.id,
                 userId,
                 preparedDocs,

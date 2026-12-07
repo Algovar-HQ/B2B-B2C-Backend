@@ -157,6 +157,17 @@ function createDocumentsTestPrismaMock() {
       createdAt: new Date(),
       updatedAt: new Date(),
     },
+    {
+      code: 'company_tax_exemption_certificate',
+      name: 'Tax Exemption Certificate',
+      appliesTo: 'company',
+      countryCode: null,
+      isRequired: false,
+      hasExpiry: true,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
   ];
 
   const buildUserWithAccess = (u: MockUser) => ({
@@ -978,5 +989,72 @@ describe('Documents & Private Storage (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(Buffer.from(downloadRes.body as Buffer).equals(pdfBytes)).toBe(true);
+  }, 30_000);
+
+  it('creates a company AND uploads multiple KYB documents in a single multipart POST /api/v1/companies request', async () => {
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'onecall.buyer@apex.com',
+        password: 'Password123!',
+        full_name: 'One Call Buyer',
+        account_type: 'b2b_buyer',
+      })
+      .expect(201);
+
+    const verifyRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'onecall.buyer@apex.com',
+        code: dispatchedEmailOtps.get('onecall.buyer@apex.com'),
+      })
+      .expect(201);
+    const buyerToken = verifyRes.body.tokens.access_token as string;
+
+    // 1. Spoofed file rejected before creating company
+    await request(app!.getHttpServer())
+      .post('/api/v1/companies')
+      .set('Authorization', `Bearer ${buyerToken}`)
+      .field('legal_name', 'One Call Buyer Corp')
+      .attach('trade_license', Buffer.from('<script>alert(1)</script>'), {
+        filename: 'spoof.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(400);
+
+    // 2. Valid multipart request creates company + stores 2 KYB files atomically
+    const coPdfBytes = Buffer.from('%PDF-1.4\ncompany-license\n');
+    const exemptionPngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x02]);
+
+    const companyRes = await request(app!.getHttpServer())
+      .post('/api/v1/companies')
+      .set('Authorization', `Bearer ${buyerToken}`)
+      .field('legal_name', 'One Call Buyer Corp')
+      .field('trading_name', 'One Call Corp')
+      .attach('trade_license', coPdfBytes, {
+        filename: 'company-license.pdf',
+        contentType: 'application/pdf',
+      })
+      .attach('tax_exemption_certificate', exemptionPngBytes, {
+        filename: 'tax-exemption.png',
+        contentType: 'image/png',
+      })
+      .expect(201);
+
+    expect(companyRes.body.legal_name).toBe('One Call Buyer Corp');
+    expect(companyRes.body.verification_status).toBe('pending');
+    expect(companyRes.body.documents).toHaveLength(2);
+
+    const docs = companyRes.body.documents as Array<{ id: string; document_type_code: string }>;
+    expect(docs.map((d) => d.document_type_code)).toEqual(
+      expect.arrayContaining(['company_trade_license', 'company_tax_exemption_certificate']),
+    );
+
+    const coLicenseDocId = docs.find((d) => d.document_type_code === 'company_trade_license')!.id;
+    const downloadRes = await request(app!.getHttpServer())
+      .get(`/api/v1/documents/${coLicenseDocId}/download`)
+      .set('Authorization', `Bearer ${buyerToken}`)
+      .expect(200);
+    expect(Buffer.from(downloadRes.body as Buffer).equals(coPdfBytes)).toBe(true);
   }, 30_000);
 });

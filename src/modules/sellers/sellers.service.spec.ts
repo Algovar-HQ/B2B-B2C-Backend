@@ -427,9 +427,10 @@ describe('SellersService', () => {
     } as unknown as PrismaService;
 
     const cleanupStorageKeys = jest.fn<() => Promise<void>>(() => Promise.resolve());
-    const persistSellerCreationDocumentsTx = jest.fn(
+    const persistOwnerCreationDocumentsTx = jest.fn(
       (
         _tx: unknown,
+        _ownerType: string,
         sellerId: bigint,
         _actorId: bigint,
         _prepared: unknown[],
@@ -465,7 +466,7 @@ describe('SellersService', () => {
     );
 
     const mockDocsService = {
-      prepareSellerCreationDocuments: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([
+      prepareOwnerCreationDocuments: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([
         {
           documentTypeCode: 'seller_trade_license',
           validated: {
@@ -478,7 +479,7 @@ describe('SellersService', () => {
           },
         },
       ]),
-      persistSellerCreationDocumentsTx,
+      persistOwnerCreationDocumentsTx,
       cleanupStorageKeys,
       toDocumentDto: jest.fn((doc: { id: bigint; documentTypeCode: string }) => ({
         id: doc.id.toString(),

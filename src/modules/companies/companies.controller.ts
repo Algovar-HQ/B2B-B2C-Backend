@@ -1,10 +1,28 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UploadedFiles,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
+import { type CompanyUploadFileFields } from '../documents/documents.service';
 import { CompaniesService } from './companies.service';
 import {
   CompanyDto,
@@ -27,20 +45,31 @@ export class CompaniesController {
 
   @Post()
   @Roles('b2b_buyer', 'super_admin', 'platform_admin')
+  @UseInterceptors(
+    FileFieldsInterceptor([
+      { name: 'trade_license', maxCount: 1 },
+      { name: 'tax_certificate', maxCount: 1 },
+      { name: 'vat_certificate', maxCount: 1 },
+      { name: 'tax_exemption_certificate', maxCount: 1 },
+    ]),
+  )
+  @ApiConsumes('multipart/form-data', 'application/json')
   @ApiOperation({
     summary:
-      'Step 2 B2B Onboarding: Create a company (one per user, requires verified email or phone first)',
+      'Step 2 B2B Onboarding: Create a company (one per user, optionally attach KYB documents in multipart/form-data)',
   })
   @ApiBody({ type: CreateCompanyDto })
   @ApiResponse({ status: 201, type: CompanyDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
   @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 413, type: ApiErrorResponseDto })
   createCompany(
     @CurrentUser() user: AuthenticatedUser,
+    @UploadedFiles() files: CompanyUploadFileFields | undefined,
     @Body(new ZodValidationPipe(createCompanySchema)) body: CreateCompanyInput,
   ): Promise<CompanyDto> {
-    return this.companiesService.createCompany(user.id, body);
+    return this.companiesService.createCompany(user.id, body, files);
   }
 
   @Get('me')

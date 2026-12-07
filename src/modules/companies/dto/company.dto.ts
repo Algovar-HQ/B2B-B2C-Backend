@@ -1,18 +1,32 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
+import { DocumentDto } from '../../documents/dto/document.dto';
+
+function emptyToUndefined(value: unknown): unknown {
+  if (typeof value === 'string' && value.trim() === '') {
+    return undefined;
+  }
+  return value;
+}
 
 export const createCompanySchema = z.object({
   legal_name: z.string().trim().min(2).max(160),
-  trading_name: z.string().trim().min(2).max(160).optional(),
-  tax_id: z.string().trim().min(2).max(64).optional(),
-  vat_number: z.string().trim().min(2).max(64).optional(),
-  trade_license_number: z.string().trim().min(2).max(80).optional(),
-  email: z.email().trim().toLowerCase().optional(),
-  phone: z.string().trim().min(6).max(30).optional(),
-  country_code: z.string().trim().toUpperCase().length(2).default('BD'),
-  default_currency_code: z.string().trim().toUpperCase().length(3).default('BDT'),
-  default_locale: z.enum(['en', 'bn']).optional(),
-  timezone: z.string().trim().min(2).max(64).optional(),
+  trading_name: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(160).optional()),
+  tax_id: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(64).optional()),
+  vat_number: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(64).optional()),
+  trade_license_number: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(80).optional()),
+  email: z.preprocess(emptyToUndefined, z.email().trim().toLowerCase().optional()),
+  phone: z.preprocess(emptyToUndefined, z.string().trim().min(6).max(30).optional()),
+  country_code: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().length(2).default('BD'),
+  ),
+  default_currency_code: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().length(3).default('BDT'),
+  ),
+  default_locale: z.preprocess(emptyToUndefined, z.enum(['en', 'bn']).optional()),
+  timezone: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(64).optional()),
 });
 
 export type CreateCompanyInput = z.infer<typeof createCompanySchema>;
@@ -50,6 +64,34 @@ export class CreateCompanyDto {
 
   @ApiPropertyOptional({ example: 'Asia/Dhaka' })
   timezone?: string;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Company trade license or incorporation PDF/image (company_trade_license)',
+  })
+  trade_license?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Company TIN / tax certificate PDF/image (company_tax_certificate)',
+  })
+  tax_certificate?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Company VAT / BIN certificate PDF/image (company_vat_certificate)',
+  })
+  vat_certificate?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Tax exemption certificate PDF/image (company_tax_exemption_certificate)',
+  })
+  tax_exemption_certificate?: unknown;
 }
 
 export const updateCompanySchema = z
@@ -212,4 +254,7 @@ export class CompanyDto {
 
   @ApiProperty()
   updated_at!: string;
+
+  @ApiPropertyOptional({ type: [DocumentDto] })
+  documents?: DocumentDto[];
 }

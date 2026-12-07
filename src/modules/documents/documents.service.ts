@@ -31,17 +31,37 @@ export interface SellerUploadFileFields {
   bank_proof?: UploadedDocumentFile[];
 }
 
-export interface PreparedSellerDocument {
+export interface CompanyUploadFileFields {
+  trade_license?: UploadedDocumentFile[];
+  tax_certificate?: UploadedDocumentFile[];
+  vat_certificate?: UploadedDocumentFile[];
+  tax_exemption_certificate?: UploadedDocumentFile[];
+}
+
+export type OwnerDocumentScope = 'seller' | 'company';
+
+export interface PreparedOwnerDocument {
   documentTypeCode: string;
   validated: ValidatedDocumentFile;
 }
 
-const SELLER_FIELD_TYPE_MAP: ReadonlyArray<readonly [keyof SellerUploadFileFields, string]> = [
-  ['trade_license', 'seller_trade_license'],
-  ['tax_certificate', 'seller_tax_certificate'],
-  ['owner_id', 'seller_owner_id'],
-  ['bank_proof', 'seller_bank_proof'],
-];
+const OWNER_DOCUMENT_FIELD_MAPS: Record<
+  OwnerDocumentScope,
+  ReadonlyArray<readonly [string, string]>
+> = {
+  seller: [
+    ['trade_license', 'seller_trade_license'],
+    ['tax_certificate', 'seller_tax_certificate'],
+    ['owner_id', 'seller_owner_id'],
+    ['bank_proof', 'seller_bank_proof'],
+  ],
+  company: [
+    ['trade_license', 'company_trade_license'],
+    ['tax_certificate', 'company_tax_certificate'],
+    ['vat_certificate', 'company_vat_certificate'],
+    ['tax_exemption_certificate', 'company_tax_exemption_certificate'],
+  ],
+};
 
 @Injectable()
 export class DocumentsService {
@@ -520,12 +540,14 @@ export class DocumentsService {
     }
   }
 
-  async prepareSellerCreationDocuments(
-    files: SellerUploadFileFields | undefined,
-    sellerCountryCode: string,
-  ): Promise<PreparedSellerDocument[]> {
+  async prepareOwnerCreationDocuments(
+    ownerType: OwnerDocumentScope,
+    files: Partial<Record<string, UploadedDocumentFile[]>> | undefined,
+    ownerCountryCode: string,
+  ): Promise<PreparedOwnerDocument[]> {
+    const fieldMap = OWNER_DOCUMENT_FIELD_MAPS[ownerType];
     const entries: Array<{ code: string; file: UploadedDocumentFile }> = [];
-    for (const [field, docTypeCode] of SELLER_FIELD_TYPE_MAP) {
+    for (const [field, docTypeCode] of fieldMap) {
       const file = files?.[field]?.[0];
       if (file) {
         entries.push({ code: docTypeCode, file });
@@ -536,7 +558,7 @@ export class DocumentsService {
       return [];
     }
 
-    const prepared: PreparedSellerDocument[] = entries.map((entry) => ({
+    const prepared: PreparedOwnerDocument[] = entries.map((entry) => ({
       documentTypeCode: entry.code,
       validated: inspectUploadedDocument(entry.file, this.config.documentMaxFileBytes),
     }));
@@ -550,36 +572,37 @@ export class DocumentsService {
 
     for (const item of prepared) {
       const docType = typeMap.get(item.documentTypeCode);
-      if (!docType || !docType.isActive || docType.appliesTo !== 'seller') {
+      if (!docType || !docType.isActive || docType.appliesTo !== ownerType) {
         throw new AppException({
           statusCode: HttpStatus.BAD_REQUEST,
           code: ErrorCode.BAD_REQUEST,
-          message: `Invalid or inactive seller document type "${item.documentTypeCode}"`,
+          message: `Invalid or inactive ${ownerType} document type "${item.documentTypeCode}"`,
         });
       }
-      this.assertDocumentCountryCompatible(docType, sellerCountryCode);
+      this.assertDocumentCountryCompatible(docType, ownerCountryCode);
     }
 
     return prepared;
   }
 
-  async persistSellerCreationDocumentsTx(
+  async persistOwnerCreationDocumentsTx(
     tx: Prisma.TransactionClient,
-    sellerId: bigint,
+    ownerType: OwnerDocumentScope,
+    ownerId: bigint,
     actorId: bigint,
-    prepared: PreparedSellerDocument[],
+    prepared: PreparedOwnerDocument[],
     writtenStorageKeys: string[],
   ): Promise<Document[]> {
     const created: Document[] = [];
     for (const item of prepared) {
-      const storageKey = `documents/seller/${sellerId.toString()}/${randomUUID()}${item.validated.extension}`;
+      const storageKey = `documents/${ownerType}/${ownerId.toString()}/${randomUUID()}${item.validated.extension}`;
       await this.storage.putObject(storageKey, item.validated.buffer);
       writtenStorageKeys.push(storageKey);
 
       const doc = await tx.document.create({
         data: {
           documentTypeCode: item.documentTypeCode,
-          sellerId,
+          ...(ownerType === 'seller' ? { sellerId: ownerId } : { companyId: ownerId }),
           status: 'pending',
           fileName: item.validated.fileName,
           storageKey,
