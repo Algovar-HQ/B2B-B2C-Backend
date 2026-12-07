@@ -177,4 +177,12 @@ export class AppConfigService {
   get rateLimitEnabled(): boolean {
     return this.configService.get('RATE_LIMIT_ENABLED', { infer: true });
   }
+
+  get localStoragePath(): string {
+    return this.configService.get('LOCAL_STORAGE_PATH', { infer: true });
+  }
+
+  get documentMaxFileBytes(): number {
+    return this.configService.get('DOCUMENT_MAX_FILE_BYTES', { infer: true });
+  }
 }

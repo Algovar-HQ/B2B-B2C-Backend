@@ -4,6 +4,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { type PrismaService } from '../../database/prisma.service';
+import { type DocumentsService } from '../documents/documents.service';
 import { CompaniesService } from './companies.service';
 
 describe('CompaniesService', () => {
@@ -213,5 +214,162 @@ describe('CompaniesService', () => {
     ).rejects.toMatchObject({
       code: ErrorCode.FORBIDDEN,
     });
+  });
+
+  it('creates company with attached KYB documents in one call and cleans up files on DB failure', async () => {
+    const now = new Date();
+    const tx = {
+      company: {
+        findUnique: jest.fn<() => Promise<null>>().mockResolvedValue(null),
+        create: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 201n,
+          legalName: 'Apex Multipart Ltd',
+          tradingName: null,
+          taxId: null,
+          vatNumber: null,
+          tradeLicenseNumber: null,
+          email: null,
+          phone: null,
+          countryCode: 'BD',
+          defaultCurrencyCode: 'BDT',
+          defaultLocale: null,
+          timezone: null,
+          isTaxExempt: false,
+          taxExemptReference: null,
+          taxExemptUntil: null,
+          verificationStatus: 'pending',
+          rejectionReason: null,
+          verifiedByUserId: null,
+          verifiedAt: null,
+          createdByUserId: 1n,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      },
+    };
+
+    const prisma = {
+      user: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 1n,
+          emailVerifiedAt: now,
+          phoneVerifiedAt: null,
+          isActive: true,
+        }),
+      },
+      company: {
+        findUnique: jest.fn<() => Promise<null>>().mockResolvedValue(null),
+      },
+      $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as unknown as PrismaService;
+
+    const cleanupStorageKeys = jest.fn<() => Promise<void>>(() => Promise.resolve());
+    const persistOwnerCreationDocumentsTx = jest.fn(
+      (
+        _tx: unknown,
+        _ownerType: string,
+        companyId: bigint,
+        _actorId: bigint,
+        _prepared: unknown[],
+        writtenKeys: string[],
+      ) => {
+        writtenKeys.push('documents/company/201/mock.pdf');
+        return Promise.resolve([
+          {
+            id: 501n,
+            documentTypeCode: 'company_trade_license',
+            sellerId: null,
+            companyId,
+            userId: null,
+            status: 'pending',
+            referenceNumber: null,
+            fileName: 'co-license.pdf',
+            storageKey: 'documents/company/201/mock.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 16n,
+            checksumSha256: 'b'.repeat(64),
+            issuedOn: null,
+            expiresOn: null,
+            reviewedByUserId: null,
+            reviewedAt: null,
+            reviewNote: null,
+            replacesDocumentId: null,
+            uploadedByUserId: 1n,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]);
+      },
+    );
+
+    const mockDocsService = {
+      prepareOwnerCreationDocuments: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([
+        {
+          documentTypeCode: 'company_trade_license',
+          validated: {
+            fileName: 'co-license.pdf',
+            mimeType: 'application/pdf',
+            extension: '.pdf',
+            sizeBytes: 16,
+            checksumSha256: 'b'.repeat(64),
+            buffer: Buffer.from('%PDF-1.4\n'),
+          },
+        },
+      ]),
+      persistOwnerCreationDocumentsTx,
+      cleanupStorageKeys,
+      toDocumentDto: jest.fn((doc: { id: bigint; documentTypeCode: string }) => ({
+        id: doc.id.toString(),
+        document_type_code: doc.documentTypeCode,
+        status: 'pending',
+      })),
+    } as unknown as DocumentsService;
+
+    const service = new CompaniesService(prisma, undefined, mockDocsService);
+
+    const created = await service.createCompany(
+      '1',
+      {
+        legal_name: 'Apex Multipart Ltd',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+      },
+      {
+        trade_license: [
+          {
+            originalname: 'co-license.pdf',
+            mimetype: 'application/pdf',
+            size: 16,
+            buffer: Buffer.from('%PDF-1.4\n'),
+          },
+        ],
+      },
+    );
+
+    expect(created.id).toBe('201');
+    expect(created.documents).toHaveLength(1);
+
+    persistOwnerCreationDocumentsTx.mockImplementationOnce(
+      (
+        _tx: unknown,
+        _ownerType: string,
+        _companyId: bigint,
+        _actorId: bigint,
+        _prepared: unknown[],
+        writtenKeys: string[],
+      ) => {
+        writtenKeys.push('documents/company/201/orphan.pdf');
+        return Promise.reject(new Error('DB doc insert error'));
+      },
+    );
+
+    await expect(
+      service.createCompany('1', {
+        legal_name: 'Apex Multipart Ltd',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+      }),
+    ).rejects.toThrow('DB doc insert error');
+    expect(cleanupStorageKeys).toHaveBeenCalledWith(['documents/company/201/orphan.pdf']);
   });
 });

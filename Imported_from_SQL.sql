@@ -846,6 +846,7 @@ CREATE TABLE "documents" (
   "seller_id" BIGINT,
   "company_id" BIGINT,
   "product_id" BIGINT,
+  "status" TEXT NOT NULL DEFAULT 'pending',
   "reference_number" TEXT,
   "file_name" TEXT NOT NULL,
   "storage_key" TEXT NOT NULL,
@@ -864,6 +865,7 @@ CREATE TABLE "documents" (
   PRIMARY KEY ("id"),
   CONSTRAINT "uq_documents_storage_key" UNIQUE ("storage_key"),
   CONSTRAINT "chk_document_owner" CHECK (num_nonnulls(user_id, seller_id, company_id, product_id) = 1),
+  CONSTRAINT "chk_documents_status" CHECK ("status" IN ('pending', 'approved', 'rejected')),
   CONSTRAINT "fk_documents_company_id" FOREIGN KEY ("company_id") REFERENCES "companies" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "fk_documents_document_type_code" FOREIGN KEY ("document_type_code") REFERENCES "document_types" ("code") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "fk_documents_product_id" FOREIGN KEY ("product_id") REFERENCES "products" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -2467,6 +2469,7 @@ CREATE INDEX IF NOT EXISTS "idx_wallet_transactions_payment_id" ON "wallet_trans
 CREATE INDEX IF NOT EXISTS "idx_loyalty_transactions_user_id" ON "loyalty_transactions" ("user_id");
 CREATE INDEX IF NOT EXISTS "idx_loyalty_transactions_order_id" ON "loyalty_transactions" ("order_id");
 CREATE INDEX IF NOT EXISTS "idx_documents_document_type_code" ON "documents" ("document_type_code");
+CREATE INDEX IF NOT EXISTS "idx_documents_status" ON "documents" ("status");
 CREATE INDEX IF NOT EXISTS "idx_documents_user_id" ON "documents" ("user_id");
 CREATE INDEX IF NOT EXISTS "idx_documents_seller_id" ON "documents" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_documents_company_id" ON "documents" ("company_id");

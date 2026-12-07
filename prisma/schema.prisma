@@ -57,6 +57,7 @@ model Country {
   companies            Company[]
   sellers              Seller[]
   sellerPayoutBankRefs SellerPayoutMethod[] @relation("PayoutBankCountry")
+  documentTypes        DocumentType[]
 
   @@map("countries")
 }
@@ -109,6 +110,9 @@ model User {
   reviewedSellerVerifications  SellerVerification[] @relation("SellerVerificationReviewer")
   verifiedSellerPayoutMethods  SellerPayoutMethod[] @relation("SellerPayoutVerifier")
   createdSellerPolicies        SellerPolicy[]       @relation("SellerPolicyCreator")
+  ownedDocuments               Document[]           @relation("DocumentOwner")
+  reviewedDocuments            Document[]           @relation("DocumentReviewer")
+  uploadedDocuments            Document[]           @relation("DocumentUploader")
 
   @@map("users")
 }
@@ -294,6 +298,7 @@ model Company {
   defaultLocaleRef Locale?    @relation("CompanyDefaultLocale", fields: [defaultLocale], references: [code], onDelete: Restrict, onUpdate: Cascade)
   createdBy        User       @relation("CompanyCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   verifiedBy       User?      @relation("CompanyVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  documents        Document[]
   auditLogs        AuditLog[]
 
   @@index([verificationStatus])
@@ -371,6 +376,7 @@ model Seller {
   payoutMethods       SellerPayoutMethod[]
   policies            SellerPolicy[]
   invitations         Invitation[]
+  documents           Document[]
   auditLogs           AuditLog[]
 
   @@index([verificationStatus])
@@ -468,4 +474,66 @@ model SellerPolicy {
   @@index([sellerId])
   @@index([createdByUserId])
   @@map("seller_policies")
+}
+
+model DocumentType {
+  code        String   @id
+  name        String
+  appliesTo   String   @map("applies_to")
+  countryCode String?  @map("country_code")
+  isRequired  Boolean  @default(false) @map("is_required")
+  hasExpiry   Boolean  @default(false) @map("has_expiry")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  country   Country?   @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  documents Document[]
+
+  @@index([countryCode])
+  @@index([appliesTo, isActive])
+  @@map("document_types")
+}
+
+model Document {
+  id                 BigInt    @id @default(autoincrement())
+  documentTypeCode   String    @map("document_type_code")
+  userId             BigInt?   @map("user_id")
+  sellerId           BigInt?   @map("seller_id")
+  companyId          BigInt?   @map("company_id")
+  status             String    @default("pending")
+  referenceNumber    String?   @map("reference_number")
+  fileName           String    @map("file_name")
+  storageKey         String    @unique @map("storage_key")
+  mimeType           String    @map("mime_type")
+  sizeBytes          BigInt    @map("size_bytes")
+  checksumSha256     String    @map("checksum_sha256")
+  issuedOn           DateTime? @map("issued_on") @db.Date
+  expiresOn          DateTime? @map("expires_on") @db.Date
+  reviewedByUserId   BigInt?   @map("reviewed_by_user_id")
+  reviewedAt         DateTime? @map("reviewed_at")
+  reviewNote         String?   @map("review_note")
+  replacesDocumentId BigInt?   @map("replaces_document_id")
+  uploadedByUserId   BigInt    @map("uploaded_by_user_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  documentType        DocumentType @relation(fields: [documentTypeCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  user                User?        @relation("DocumentOwner", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  seller              Seller?      @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  company             Company?     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reviewedBy          User?        @relation("DocumentReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  replacesDocument    Document?    @relation("DocumentReplacement", fields: [replacesDocumentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  replacedByDocuments Document[]   @relation("DocumentReplacement")
+  uploadedBy          User         @relation("DocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([documentTypeCode])
+  @@index([status])
+  @@index([userId])
+  @@index([sellerId])
+  @@index([companyId])
+  @@index([reviewedByUserId])
+  @@index([replacesDocumentId])
+  @@index([uploadedByUserId])
+  @@map("documents")
 }
