@@ -41,8 +41,15 @@ import {
   refreshTokenSchema,
   RegisterDto,
   type RegisterInput,
+  RegisterPendingResponseDto,
   registerSchema,
+  ResendRegistrationDto,
+  type ResendRegistrationInput,
+  resendRegistrationSchema,
   SessionSummaryDto,
+  VerifyRegistrationDto,
+  type VerifyRegistrationInput,
+  verifyRegistrationSchema,
 } from './dto/auth.dto';
 import {
   MfaCodeBodyDto,
@@ -92,22 +99,60 @@ export class AuthController {
   @Public()
   @Post('register')
   @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:register' })
-  @ApiOperation({ summary: 'Register a new B2C customer, B2B buyer, or seller account' })
+  @ApiOperation({
+    summary: 'Initiate B2C customer, B2B buyer, or seller registration and send 6-digit email OTP',
+  })
   @ApiBody({ type: RegisterDto })
-  @ApiResponse({ status: 201, type: AuthResponseDto })
+  @ApiResponse({ status: 201, type: RegisterPendingResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 409, type: ApiErrorResponseDto })
   @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
   async register(
     @Body(new ZodValidationPipe(registerSchema)) body: RegisterInput,
+  ): Promise<RegisterPendingResponseDto> {
+    return this.authService.register(body);
+  }
+
+  @Public()
+  @Post('register/verify')
+  @RateLimit({ limit: 15, windowSeconds: 60, keyPrefix: 'auth:register:verify' })
+  @ApiOperation({
+    summary: 'Verify 6-digit email OTP to create the account and issue access/refresh tokens',
+  })
+  @ApiBody({ type: VerifyRegistrationDto })
+  @ApiResponse({ status: 201, type: AuthResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  async verifyRegistration(
+    @Body(new ZodValidationPipe(verifyRegistrationSchema)) body: VerifyRegistrationInput,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResponseDto> {
-    const result = await this.authService.register(body, this.extractContext(req));
+    const result = await this.authService.verifyRegistration(body, this.extractContext(req));
     if (result.tokens) {
       this.setRefreshCookie(res, result.tokens.refresh_token);
     }
     return result;
+  }
+
+  @Public()
+  @Post('register/resend')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit({ limit: 5, windowSeconds: 60, keyPrefix: 'auth:register:resend' })
+  @ApiOperation({ summary: 'Resend the 6-digit registration verification OTP for a pending email' })
+  @ApiBody({ type: ResendRegistrationDto })
+  @ApiResponse({ status: 200, type: RegisterPendingResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  async resendRegistration(
+    @Body(new ZodValidationPipe(resendRegistrationSchema)) body: ResendRegistrationInput,
+  ): Promise<RegisterPendingResponseDto> {
+    return this.authService.resendRegistrationOtp(body);
   }
 
   @Public()

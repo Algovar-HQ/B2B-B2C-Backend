@@ -331,13 +331,17 @@ function createSellerTestPrismaMock() {
           addressLine1: data.addressLine1 ?? null,
           addressLine2: data.addressLine2 ?? null,
           city: data.city ?? null,
-          district: data.district ?? null,
+          region: data.region ?? null,
           postalCode: data.postalCode ?? null,
           countryCode: data.countryCode ?? 'BD',
+          defaultCurrencyCode: data.defaultCurrencyCode ?? 'BDT',
+          defaultLocale: data.defaultLocale ?? null,
+          timezone: data.timezone ?? null,
           logoUrl: data.logoUrl ?? null,
           bannerUrl: data.bannerUrl ?? null,
           description: data.description ?? null,
           b2bMinOrderValue: data.b2bMinOrderValue ?? '0.00',
+          b2bMinOrderCurrencyCode: data.b2bMinOrderCurrencyCode ?? 'BDT',
           payoutHold: false,
           verificationStatus: 'pending',
           rejectionReason: null,
@@ -703,15 +707,23 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
     }
   });
 
-  it('registers seller account, requires verified email/phone, enforces 1 store per user, supports invites, payouts, policies & KYC', async () => {
-    // 1. Customer cannot create a seller store (403)
-    const custReg = await request(app!.getHttpServer())
+  it('registers seller account via email OTP verification, enforces 1 store per user, supports invites, payouts, policies & KYC', async () => {
+    // 1. Customer registers + verifies OTP, then cannot create a seller store (403)
+    await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
         email: 'shopper@example.com',
         password: 'Password123!',
         full_name: 'Shopper One',
         account_type: 'customer',
+      })
+      .expect(201);
+
+    const custReg = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'shopper@example.com',
+        code: dispatchedEmailOtps.get('shopper@example.com'),
       })
       .expect(201);
 
@@ -725,8 +737,8 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
       })
       .expect(403);
 
-    // 2. Register seller account -> unverified seller cannot create store yet (403)
-    const sellerReg = await request(app!.getHttpServer())
+    // 2. Initiate seller registration -> account not created until OTP verified (login fails with 401)
+    await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
         email: 'owner@dhakasupply.com',
@@ -736,30 +748,23 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
       })
       .expect(201);
 
-    expect(sellerReg.body.user.roles).toContain('seller');
-    const ownerToken = sellerReg.body.tokens.access_token as string;
-
     await request(app!.getHttpServer())
-      .post('/api/v1/sellers')
-      .set('Authorization', `Bearer ${ownerToken}`)
+      .post('/api/v1/auth/login')
+      .send({ email: 'owner@dhakasupply.com', password: 'Password123!' })
+      .expect(401);
+
+    // 3. Verify 6-digit OTP -> creates verified seller account -> create 1st store
+    const sellerReg = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
       .send({
-        legal_name: 'Dhaka Supply Ltd',
-        store_name: 'Dhaka Supply',
-        store_slug: 'dhaka-supply',
+        email: 'owner@dhakasupply.com',
+        code: dispatchedEmailOtps.get('owner@dhakasupply.com'),
       })
-      .expect(403);
+      .expect(201);
 
-    // 3. Verify email via Google SMTP OTP -> create 1st store
-    await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/request')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .expect(200);
-
-    await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/confirm')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ code: dispatchedEmailOtps.get('owner@dhakasupply.com') })
-      .expect(200);
+    expect(sellerReg.body.user.roles).toContain('seller');
+    expect(sellerReg.body.user.email_verified_at).toBeTruthy();
+    const ownerToken = sellerReg.body.tokens.access_token as string;
 
     const storeRes = await request(app!.getHttpServer())
       .post('/api/v1/sellers')
@@ -850,11 +855,16 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         provider_name: 'BRAC Bank',
         account_holder_name: 'Dhaka Supply Ltd',
         account_number: '1501204455660001',
+        bank_name: 'BRAC Bank PLC',
+        swift_bic: 'BRAKBDDH',
+        bank_country_code: 'BD',
+        account_currency_code: 'BDT',
         is_default: true,
       })
       .expect(201);
 
     expect(payoutRes.body.account_last4).toBe('0001');
+    expect(payoutRes.body.account_currency_code).toBe('BDT');
     expect(payoutRes.body.account_number_encrypted).toBeUndefined();
 
     const policyRes = await request(app!.getHttpServer())
@@ -975,6 +985,14 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         password: 'Password123!',
         full_name: 'Late Register User',
         account_type: 'customer',
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'late.register@example.com',
+        code: dispatchedEmailOtps.get('late.register@example.com'),
       })
       .expect(201);
 

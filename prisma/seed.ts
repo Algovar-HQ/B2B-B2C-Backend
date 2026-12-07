@@ -14,6 +14,64 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient({ adapter });
 
   try {
+    const locales = [
+      { code: 'en', name: 'English', isActive: true },
+      { code: 'bn', name: 'Bengali', isActive: true },
+    ];
+    for (const loc of locales) {
+      await prisma.locale.upsert({
+        where: { code: loc.code },
+        update: { name: loc.name, isActive: loc.isActive },
+        create: loc,
+      });
+    }
+
+    const currencies = [
+      { code: 'BDT', name: 'Bangladeshi Taka', symbol: '৳', minorUnit: 2, isBase: true },
+      { code: 'USD', name: 'US Dollar', symbol: '$', minorUnit: 2, isBase: false },
+    ];
+    for (const curr of currencies) {
+      await prisma.currency.upsert({
+        where: { code: curr.code },
+        update: {
+          name: curr.name,
+          symbol: curr.symbol,
+          minorUnit: curr.minorUnit,
+          isBase: curr.isBase,
+        },
+        create: curr,
+      });
+    }
+
+    const countries = [
+      {
+        code: 'BD',
+        name: 'Bangladesh',
+        defaultCurrencyCode: 'BDT',
+        defaultLocale: 'en',
+        phoneCode: '+880',
+      },
+      {
+        code: 'US',
+        name: 'United States',
+        defaultCurrencyCode: 'USD',
+        defaultLocale: 'en',
+        phoneCode: '+1',
+      },
+    ];
+    for (const country of countries) {
+      await prisma.country.upsert({
+        where: { code: country.code },
+        update: {
+          name: country.name,
+          defaultCurrencyCode: country.defaultCurrencyCode,
+          defaultLocale: country.defaultLocale,
+          phoneCode: country.phoneCode,
+        },
+        create: country,
+      });
+    }
+
     const permissions = [
       { code: 'users:read', description: 'Read user profiles and user lists' },
       { code: 'users:write', description: 'Manage user accounts and role assignments' },

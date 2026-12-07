@@ -6,6 +6,61 @@ datasource db {
   provider = "postgresql"
 }
 
+model Locale {
+  code      String   @id
+  name      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  countries        Country[]
+  users            User[]
+  defaultCompanies Company[] @relation("CompanyDefaultLocale")
+  defaultSellers   Seller[]  @relation("SellerDefaultLocale")
+
+  @@map("locales")
+}
+
+model Currency {
+  code      String   @id
+  name      String
+  symbol    String
+  minorUnit Int      @default(2) @map("minor_unit")
+  isBase    Boolean  @default(false) @map("is_base")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  countries              Country[]
+  defaultCompanies       Company[]            @relation("CompanyDefaultCurrency")
+  defaultSellers         Seller[]             @relation("SellerDefaultCurrency")
+  b2bMinOrderSellers     Seller[]             @relation("SellerB2bMinCurrency")
+  sellerPayoutAccounts   SellerPayoutMethod[] @relation("PayoutAccountCurrency")
+
+  @@map("currencies")
+}
+
+model Country {
+  code                String   @id
+  name                String
+  defaultCurrencyCode String   @map("default_currency_code")
+  defaultLocale       String   @map("default_locale")
+  phoneCode           String?  @map("phone_code")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  defaultCurrency Currency @relation(fields: [defaultCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  defaultLocaleRef Locale  @relation(fields: [defaultLocale], references: [code], onDelete: Restrict, onUpdate: Cascade)
+
+  usersCountry         User[]               @relation("UserCountry")
+  usersPhoneCountry    User[]               @relation("UserPhoneCountry")
+  companies            Company[]
+  sellers              Seller[]
+  sellerPayoutBankRefs SellerPayoutMethod[] @relation("PayoutBankCountry")
+
+  @@map("countries")
+}
+
 model User {
   id               BigInt    @id @default(autoincrement())
   email            String?   @unique
@@ -27,9 +82,15 @@ model User {
   lockedUntil         DateTime? @map("locked_until")
   passwordChangedAt   DateTime? @map("password_changed_at")
   isActive            Boolean   @default(true) @map("is_active")
+  countryCode         String?   @map("country_code")
+  phoneCountryCode    String?   @map("phone_country_code")
+  timezone            String?
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
+  localeRef      Locale          @relation(fields: [locale], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  country        Country?        @relation("UserCountry", fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  phoneCountry   Country?        @relation("UserPhoneCountry", fields: [phoneCountryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
   referredBy     User?           @relation("UserReferrals", fields: [referredByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   referrals      User[]          @relation("UserReferrals")
   sessions       UserSession[]
@@ -101,11 +162,15 @@ model AuditLog {
   requestId      String?  @map("request_id")
   createdAt      DateTime @default(now()) @map("created_at")
 
-  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  actor   User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  seller  Seller?  @relation(fields: [sellerId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([actorUserId, createdAt])
   @@index([action, createdAt])
   @@index([entityType, entityId])
+  @@index([sellerId])
+  @@index([companyId])
   @@map("audit_logs")
 }
 
@@ -151,9 +216,10 @@ model Role {
 }
 
 model Permission {
-  id          BigInt @id @default(autoincrement())
-  code        String @unique
+  id          BigInt   @id @default(autoincrement())
+  code        String   @unique
   description String
+  createdAt   DateTime @default(now()) @map("created_at")
 
   rolePermissions RolePermission[]
 
@@ -161,8 +227,9 @@ model Permission {
 }
 
 model RolePermission {
-  roleId       BigInt @map("role_id")
-  permissionId BigInt @map("permission_id")
+  roleId       BigInt   @map("role_id")
+  permissionId BigInt   @map("permission_id")
+  createdAt    DateTime @default(now()) @map("created_at")
 
   role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -199,25 +266,35 @@ model PlatformStaff {
 }
 
 model Company {
-  id                 BigInt    @id @default(autoincrement())
-  legalName          String    @map("legal_name")
-  tradingName        String?   @map("trading_name")
-  taxId              String?   @map("tax_id")
-  vatNumber          String?   @map("vat_number")
-  tradeLicenseNumber String?   @map("trade_license_number")
-  email              String?
-  phone              String?
-  isTaxExempt        Boolean   @default(false) @map("is_tax_exempt")
-  verificationStatus String    @default("pending") @map("verification_status")
-  rejectionReason    String?   @map("rejection_reason")
-  verifiedByUserId   BigInt?   @map("verified_by_user_id")
-  verifiedAt         DateTime? @map("verified_at")
-  createdByUserId    BigInt    @unique @map("created_by_user_id")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
+  id                  BigInt    @id @default(autoincrement())
+  legalName           String    @map("legal_name")
+  tradingName         String?   @map("trading_name")
+  taxId               String?   @map("tax_id")
+  vatNumber           String?   @map("vat_number")
+  tradeLicenseNumber  String?   @map("trade_license_number")
+  email               String?
+  phone               String?
+  countryCode         String    @default("BD") @map("country_code")
+  defaultCurrencyCode String    @default("BDT") @map("default_currency_code")
+  defaultLocale       String?   @map("default_locale")
+  timezone            String?
+  isTaxExempt         Boolean   @default(false) @map("is_tax_exempt")
+  taxExemptReference  String?   @map("tax_exempt_reference")
+  taxExemptUntil      DateTime? @map("tax_exempt_until") @db.Date
+  verificationStatus  String    @default("pending") @map("verification_status")
+  rejectionReason     String?   @map("rejection_reason")
+  verifiedByUserId    BigInt?   @map("verified_by_user_id")
+  verifiedAt          DateTime? @map("verified_at")
+  createdByUserId     BigInt    @unique @map("created_by_user_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
-  createdBy  User  @relation("CompanyCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  verifiedBy User? @relation("CompanyVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  country          Country    @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  defaultCurrency  Currency   @relation("CompanyDefaultCurrency", fields: [defaultCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  defaultLocaleRef Locale?    @relation("CompanyDefaultLocale", fields: [defaultLocale], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  createdBy        User       @relation("CompanyCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  verifiedBy       User?      @relation("CompanyVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  auditLogs        AuditLog[]
 
   @@index([verificationStatus])
   @@map("companies")
@@ -252,40 +329,49 @@ model Invitation {
 }
 
 model Seller {
-  id                 BigInt    @id @default(autoincrement())
-  legalName          String    @map("legal_name")
-  taxId              String?   @map("tax_id")
-  vatNumber          String?   @map("vat_number")
-  tradeLicenseNumber String?   @map("trade_license_number")
-  email              String?
-  phone              String?
-  addressLine1       String?   @map("address_line1")
-  addressLine2       String?   @map("address_line2")
-  city               String?
-  district           String?
-  postalCode         String?   @map("postal_code")
-  countryCode        String    @default("BD") @map("country_code")
-  storeName          String    @map("store_name")
-  storeSlug          String    @unique @map("store_slug")
-  logoUrl            String?   @map("logo_url")
-  bannerUrl          String?   @map("banner_url")
-  description        String?
-  b2bMinOrderValue   Decimal   @default(0) @map("b2b_min_order_value") @db.Decimal(14, 2)
-  payoutHold         Boolean   @default(false) @map("payout_hold")
-  verificationStatus String    @default("pending") @map("verification_status")
-  rejectionReason    String?   @map("rejection_reason")
-  termsAcceptedAt    DateTime? @map("terms_accepted_at")
-  approvedAt         DateTime? @map("approved_at")
-  createdByUserId    BigInt    @unique @map("created_by_user_id")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
+  id                      BigInt    @id @default(autoincrement())
+  legalName               String    @map("legal_name")
+  taxId                   String?   @map("tax_id")
+  vatNumber               String?   @map("vat_number")
+  tradeLicenseNumber      String?   @map("trade_license_number")
+  email                   String?
+  phone                   String?
+  addressLine1            String?   @map("address_line1")
+  addressLine2            String?   @map("address_line2")
+  city                    String?
+  region                  String?
+  postalCode              String?   @map("postal_code")
+  countryCode             String    @default("BD") @map("country_code")
+  defaultCurrencyCode     String    @default("BDT") @map("default_currency_code")
+  defaultLocale           String?   @map("default_locale")
+  timezone                String?
+  storeName               String    @map("store_name")
+  storeSlug               String    @unique @map("store_slug")
+  logoUrl                 String?   @map("logo_url")
+  bannerUrl               String?   @map("banner_url")
+  description             String?
+  b2bMinOrderValue        Decimal   @default(0) @map("b2b_min_order_value") @db.Decimal(20, 4)
+  b2bMinOrderCurrencyCode String    @default("BDT") @map("b2b_min_order_currency_code")
+  payoutHold              Boolean   @default(false) @map("payout_hold")
+  verificationStatus      String    @default("pending") @map("verification_status")
+  rejectionReason         String?   @map("rejection_reason")
+  termsAcceptedAt         DateTime? @map("terms_accepted_at")
+  approvedAt              DateTime? @map("approved_at")
+  createdByUserId         BigInt    @unique @map("created_by_user_id")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
 
-  createdBy     User                 @relation("SellerCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  members       SellerMember[]
-  verifications SellerVerification[]
-  payoutMethods SellerPayoutMethod[]
-  policies      SellerPolicy[]
-  invitations   Invitation[]
+  country             Country              @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  defaultCurrency     Currency             @relation("SellerDefaultCurrency", fields: [defaultCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  defaultLocaleRef    Locale?              @relation("SellerDefaultLocale", fields: [defaultLocale], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  b2bMinOrderCurrency Currency             @relation("SellerB2bMinCurrency", fields: [b2bMinOrderCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  createdBy           User                 @relation("SellerCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  members             SellerMember[]
+  verifications       SellerVerification[]
+  payoutMethods       SellerPayoutMethod[]
+  policies            SellerPolicy[]
+  invitations         Invitation[]
+  auditLogs           AuditLog[]
 
   @@index([verificationStatus])
   @@map("sellers")
@@ -343,15 +429,21 @@ model SellerPayoutMethod {
   accountNumberEncrypted String    @map("account_number_encrypted")
   accountLast4           String    @map("account_last4")
   branchName             String?   @map("branch_name")
-  routingNumber          String?   @map("routing_number")
+  bankName               String?   @map("bank_name")
+  iban                   String?
+  swiftBic               String?   @map("swift_bic")
+  bankCountryCode        String?   @map("bank_country_code")
+  accountCurrencyCode    String    @default("BDT") @map("account_currency_code")
   isDefault              Boolean   @default(false) @map("is_default")
   verifiedByUserId       BigInt?   @map("verified_by_user_id")
   verifiedAt             DateTime? @map("verified_at")
   createdAt              DateTime  @default(now()) @map("created_at")
   updatedAt              DateTime  @updatedAt @map("updated_at")
 
-  seller     Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  verifiedBy User?  @relation("SellerPayoutVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  seller          Seller   @relation(fields: [sellerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  verifiedBy      User?    @relation("SellerPayoutVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  bankCountry     Country? @relation("PayoutBankCountry", fields: [bankCountryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  accountCurrency Currency @relation("PayoutAccountCurrency", fields: [accountCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([sellerId])
   @@index([verifiedByUserId])

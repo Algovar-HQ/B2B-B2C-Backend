@@ -2,7 +2,7 @@ import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { type Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
@@ -13,7 +13,9 @@ import {
 import { type JwtAccessPayload, type JwtRefreshPayload } from '../../common/types/auth-user.type';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthCacheService } from '../../redis/auth-cache.service';
+import { RedisService } from '../../redis/redis.service';
 import { AuditLogService } from '../audit/audit-log.service';
+import { EmailService } from '../notifications/email.service';
 import { type UserProfileDto } from '../users/dto/user.dto';
 import { UsersService, userWithAccessInclude } from '../users/users.service';
 import {
@@ -22,7 +24,10 @@ import {
   type LoginInput,
   type LogoutResponseDto,
   type RegisterInput,
+  type RegisterPendingResponseDto,
+  type ResendRegistrationInput,
   type SessionSummaryDto,
+  type VerifyRegistrationInput,
 } from './dto/auth.dto';
 import {
   type ChangePasswordInput,
@@ -35,9 +40,26 @@ import {
 import { MfaService } from './mfa.service';
 import { OtpService } from './otp.service';
 import { parseDurationToSeconds } from './utils/duration.util';
+import { constantTimeEqualsHex, hashScopedOtp } from './utils/otp-crypto.util';
 import { hashRefreshToken } from './utils/token-hash.util';
 
 export type { RequestClientContext };
+
+interface PendingRegistrationRecord {
+  email: string;
+  phone: string | null;
+  passwordHash: string;
+  fullName: string;
+  locale: string;
+  accountType: RegisterInput['account_type'];
+  referredByUserId: string | null;
+  marketingOptIn: boolean;
+  codeHash: string;
+  attempts: number;
+  maxAttempts: number;
+  cooldownUntilMs: number;
+  expiresAtMs: number;
+}
 
 @Injectable()
 export class AuthService {
@@ -53,15 +75,201 @@ export class AuthService {
     @Optional() private readonly otpService?: OtpService,
     @Optional() private readonly mfaService?: MfaService,
     @Optional() private readonly auditLog?: AuditLogService,
+    @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly emailService?: EmailService,
   ) {}
 
-  async register(input: RegisterInput, context: RequestClientContext): Promise<AuthResponseDto> {
-    const email = input.email.trim().toLowerCase();
-    const passwordHash = await this.hashPassword(input.password);
+  async register(input: RegisterInput): Promise<RegisterPendingResponseDto> {
+    if (!this.redis?.isAvailable() || !this.emailService) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Email registration verification service is unavailable',
+      });
+    }
 
+    const email = input.email.trim().toLowerCase();
+    const phone = input.phone?.trim() || null;
+
+    const existingEmail = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+
+    if (existingEmail) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+        message: 'An account with this email already exists',
+      });
+    }
+
+    if (phone) {
+      const existingPhone = await this.prisma.user.findUnique({
+        where: { phone },
+        select: { id: true },
+      });
+      if (existingPhone) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'An account with this phone number already exists',
+        });
+      }
+    }
+
+    let referredByUserId: string | null = null;
+    if (input.referral_code) {
+      const referrer = await this.prisma.user.findUnique({
+        where: { referralCode: input.referral_code },
+        select: { id: true },
+      });
+      if (!referrer) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Invalid referral code',
+        });
+      }
+      referredByUserId = referrer.id.toString();
+    }
+
+    const pendingKey = this.pendingRegistrationKey(email);
+    const existingPending = await this.redis.getJson<PendingRegistrationRecord>(pendingKey);
+    const nowMs = Date.now();
+    if (existingPending && existingPending.cooldownUntilMs > nowMs) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((existingPending.cooldownUntilMs - nowMs) / 1000),
+      );
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: `Please wait ${retryAfterSeconds}s before requesting another verification code`,
+      });
+    }
+
+    const passwordHash = await this.hashPassword(input.password);
+    const code = randomInt(100_000, 1_000_000).toString();
+    const ttlSeconds = this.config.otpTtlSeconds;
+    const cooldownSeconds = this.config.otpCooldownSeconds;
+    const maxAttempts = this.config.otpMaxAttempts;
+
+    const pendingRecord: PendingRegistrationRecord = {
+      email,
+      phone,
+      passwordHash,
+      fullName: input.full_name,
+      locale: input.locale ?? 'en',
+      accountType: input.account_type,
+      referredByUserId,
+      marketingOptIn: input.marketing_opt_in,
+      codeHash: hashScopedOtp(this.config.otpHmacSecret, 'email', 'register', email, code),
+      attempts: 0,
+      maxAttempts,
+      cooldownUntilMs: nowMs + cooldownSeconds * 1000,
+      expiresAtMs: nowMs + ttlSeconds * 1000,
+    };
+
+    await this.redis.setJson(pendingKey, pendingRecord, ttlSeconds);
+
+    try {
+      await this.emailService.sendOtpEmail(
+        email,
+        code,
+        'account registration',
+        Math.max(1, Math.ceil(ttlSeconds / 60)),
+      );
+    } catch (error) {
+      await this.redis.del(pendingKey);
+      throw error;
+    }
+
+    this.logger.log(`Dispatched registration OTP for ${email} (${input.account_type})`);
+    return {
+      message: 'Verification code sent to your email. Please verify to complete registration.',
+      email,
+      expires_in_seconds: ttlSeconds,
+    };
+  }
+
+  async verifyRegistration(
+    input: VerifyRegistrationInput,
+    context: RequestClientContext,
+  ): Promise<AuthResponseDto> {
+    if (!this.redis?.isAvailable()) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Email registration verification service is unavailable',
+      });
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const pendingKey = this.pendingRegistrationKey(email);
+    const pending = await this.redis.getJson<PendingRegistrationRecord>(pendingKey);
+    const nowMs = Date.now();
+
+    if (!pending || pending.expiresAtMs <= nowMs) {
+      if (pending) {
+        await this.redis.del(pendingKey);
+      }
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Verification code is invalid or expired',
+      });
+    }
+
+    if (pending.attempts >= pending.maxAttempts) {
+      await this.redis.del(pendingKey);
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: 'Maximum verification attempts exceeded. Please register again.',
+      });
+    }
+
+    const submittedHash = hashScopedOtp(
+      this.config.otpHmacSecret,
+      'email',
+      'register',
+      email,
+      input.code.trim(),
+    );
+
+    if (!constantTimeEqualsHex(submittedHash, pending.codeHash)) {
+      const nextAttempts = pending.attempts + 1;
+      if (nextAttempts >= pending.maxAttempts) {
+        await this.redis.del(pendingKey);
+        throw new AppException({
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          code: ErrorCode.TOO_MANY_REQUESTS,
+          message: 'Maximum verification attempts exceeded. Please register again.',
+        });
+      }
+
+      const remainingTtl = Math.max(1, Math.ceil((pending.expiresAtMs - nowMs) / 1000));
+      await this.redis.setJson(
+        pendingKey,
+        {
+          ...pending,
+          attempts: nextAttempts,
+        },
+        remainingTtl,
+      );
+
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Verification code is invalid or expired',
+      });
+    }
+
+    const now = new Date();
     const result = await this.prisma.$transaction(async (tx) => {
       const existingEmail = await tx.user.findUnique({
-        where: { email },
+        where: { email: pending.email },
         select: { id: true },
       });
 
@@ -73,9 +281,9 @@ export class AuthService {
         });
       }
 
-      if (input.phone) {
+      if (pending.phone) {
         const existingPhone = await tx.user.findUnique({
-          where: { phone: input.phone },
+          where: { phone: pending.phone },
           select: { id: true },
         });
         if (existingPhone) {
@@ -88,33 +296,30 @@ export class AuthService {
       }
 
       let referredByUserId: bigint | null = null;
-      if (input.referral_code) {
+      if (pending.referredByUserId) {
         const referrer = await tx.user.findUnique({
-          where: { referralCode: input.referral_code },
+          where: { id: BigInt(pending.referredByUserId) },
           select: { id: true },
         });
-        if (!referrer) {
-          throw new AppException({
-            statusCode: HttpStatus.BAD_REQUEST,
-            code: ErrorCode.BAD_REQUEST,
-            message: 'Invalid referral code',
-          });
-        }
-        referredByUserId = referrer.id;
+        referredByUserId = referrer?.id ?? null;
       }
 
       return this.createAccountWithSessionTx(tx, {
-        email,
-        phone: input.phone ?? null,
-        passwordHash,
-        fullName: input.full_name,
-        locale: input.locale ?? 'en',
-        accountType: input.account_type,
+        email: pending.email,
+        phone: pending.phone,
+        emailVerifiedAt: now,
+        passwordHash: pending.passwordHash,
+        fullName: pending.fullName,
+        locale: pending.locale,
+        accountType: pending.accountType,
         referredByUserId,
-        marketingOptIn: input.marketing_opt_in,
+        marketingOptIn: pending.marketingOptIn,
+        now,
         context,
       });
     });
+
+    await this.redis.del(pendingKey);
 
     await this.cacheActiveSessionAndUser(
       result.sessionId.toString(),
@@ -123,10 +328,80 @@ export class AuthService {
     );
 
     await this.recordAudit('AUTH_REGISTER', result.user.id, result.user.id, context, {
-      account_type: input.account_type,
+      account_type: pending.accountType,
+      verification_method: 'email_otp',
     });
-    this.logger.log(`Registered user ${result.user.id} (${input.account_type})`);
+    this.logger.log(`Registered verified user ${result.user.id} (${pending.accountType})`);
     return { user: result.user, tokens: result.tokens };
+  }
+
+  async resendRegistrationOtp(input: ResendRegistrationInput): Promise<RegisterPendingResponseDto> {
+    if (!this.redis?.isAvailable() || !this.emailService) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Email registration verification service is unavailable',
+      });
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const pendingKey = this.pendingRegistrationKey(email);
+    const pending = await this.redis.getJson<PendingRegistrationRecord>(pendingKey);
+    const nowMs = Date.now();
+
+    if (!pending || pending.expiresAtMs <= nowMs) {
+      if (pending) {
+        await this.redis.del(pendingKey);
+      }
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'No active pending registration found for this email. Please register again.',
+      });
+    }
+
+    if (pending.cooldownUntilMs > nowMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((pending.cooldownUntilMs - nowMs) / 1000));
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: `Please wait ${retryAfterSeconds}s before requesting another verification code`,
+      });
+    }
+
+    const code = randomInt(100_000, 1_000_000).toString();
+    const ttlSeconds = this.config.otpTtlSeconds;
+    const cooldownSeconds = this.config.otpCooldownSeconds;
+    const maxAttempts = this.config.otpMaxAttempts;
+
+    const updatedRecord: PendingRegistrationRecord = {
+      ...pending,
+      codeHash: hashScopedOtp(this.config.otpHmacSecret, 'email', 'register', email, code),
+      attempts: 0,
+      maxAttempts,
+      cooldownUntilMs: nowMs + cooldownSeconds * 1000,
+      expiresAtMs: nowMs + ttlSeconds * 1000,
+    };
+
+    await this.redis.setJson(pendingKey, updatedRecord, ttlSeconds);
+
+    await this.emailService.sendOtpEmail(
+      email,
+      code,
+      'account registration',
+      Math.max(1, Math.ceil(ttlSeconds / 60)),
+    );
+
+    this.logger.log(`Resent registration OTP for ${email}`);
+    return {
+      message: 'A new verification code has been sent to your email.',
+      email,
+      expires_in_seconds: ttlSeconds,
+    };
+  }
+
+  private pendingRegistrationKey(email: string): string {
+    return `auth:pending_reg:${email}`;
   }
 
   async login(input: LoginInput, context: RequestClientContext): Promise<AuthResponseDto> {

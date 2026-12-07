@@ -105,6 +105,9 @@ export class UsersService {
       full_name: user.fullName,
       avatar_url: user.avatarUrl,
       locale: user.locale,
+      country_code: user.countryCode ?? null,
+      phone_country_code: user.phoneCountryCode ?? null,
+      timezone: user.timezone ?? null,
       mfa_enabled: user.mfaEnabled,
       marketing_opt_in: user.marketingOptIn,
       is_active: user.isActive,
@@ -229,6 +232,11 @@ export class UsersService {
         ...(phoneChanged ? { phoneVerifiedAt: null } : {}),
         ...(input.avatar_url !== undefined ? { avatarUrl: input.avatar_url } : {}),
         ...(input.locale !== undefined ? { locale: input.locale } : {}),
+        ...(input.country_code !== undefined ? { countryCode: input.country_code } : {}),
+        ...(input.phone_country_code !== undefined
+          ? { phoneCountryCode: input.phone_country_code }
+          : {}),
+        ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
         ...(input.marketing_opt_in !== undefined ? { marketingOptIn: input.marketing_opt_in } : {}),
       },
       include: userWithAccessInclude,

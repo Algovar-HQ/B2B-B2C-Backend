@@ -49,6 +49,48 @@ export class RegisterDto {
   referral_code?: string;
 }
 
+export const verifyRegistrationSchema = z.object({
+  email: z.email().trim().toLowerCase(),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Verification code must be a 6-digit number'),
+});
+
+export type VerifyRegistrationInput = z.infer<typeof verifyRegistrationSchema>;
+
+export class VerifyRegistrationDto {
+  @ApiProperty({ example: 'buyer@company.com' })
+  email!: string;
+
+  @ApiProperty({ example: '123456' })
+  code!: string;
+}
+
+export const resendRegistrationSchema = z.object({
+  email: z.email().trim().toLowerCase(),
+});
+
+export type ResendRegistrationInput = z.infer<typeof resendRegistrationSchema>;
+
+export class ResendRegistrationDto {
+  @ApiProperty({ example: 'buyer@company.com' })
+  email!: string;
+}
+
+export class RegisterPendingResponseDto {
+  @ApiProperty({
+    example: 'Verification code sent to your email. Verify it to complete account creation.',
+  })
+  message!: string;
+
+  @ApiProperty({ example: 'buyer@company.com' })
+  email!: string;
+
+  @ApiProperty({ example: 300 })
+  expires_in_seconds!: number;
+}
+
 export const loginSchema = z.object({
   email: z.email().trim().toLowerCase(),
   password: z.string().min(1, 'Password is required').max(128),
