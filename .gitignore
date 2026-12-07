@@ -19,3 +19,6 @@ logs/
 
 # Prisma generated artifacts (if generated locally outside tracked files)
 src/generated/
+
+# Uploaded local private documents
+storage/

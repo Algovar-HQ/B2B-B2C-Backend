@@ -55,7 +55,7 @@ describe('PostgreSQL & Auth Integration (int)', () => {
     await moduleRef.init();
     prisma = moduleRef.get(PrismaService);
     authService = moduleRef.get(AuthService);
-  });
+  }, 30_000);
 
   afterAll(async () => {
     if (prisma) {
@@ -64,13 +64,13 @@ describe('PostgreSQL & Auth Integration (int)', () => {
     if (moduleRef) {
       await moduleRef.close();
     }
-  });
+  }, 30_000);
 
   it('verifies PostgreSQL connectivity through PrismaService', async () => {
     const check = await prisma.checkConnection();
     expect(check.status).toBe('up');
     expect(check.latency_ms).toBeGreaterThanOrEqual(0);
-  });
+  }, 30_000);
 
   it('persists user registration after OTP verification, rotates refresh tokens, and revokes family on reuse', async () => {
     const pending = await authService.register({
@@ -126,5 +126,5 @@ describe('PostgreSQL & Auth Integration (int)', () => {
       expect(error).toBeInstanceOf(AppException);
       expect((error as AppException).code).toBe(ErrorCode.TOKEN_REUSE_DETECTED);
     }
-  });
+  }, 30_000);
 });

@@ -369,6 +369,15 @@ export class SellersService {
         });
       }
 
+      const sellerDocs =
+        'document' in tx && tx.document
+          ? await tx.document.findMany({
+              where: { sellerId, status: { not: 'rejected' } },
+              select: { id: true, documentTypeCode: true, status: true, checksumSha256: true },
+              orderBy: { createdAt: 'asc' },
+            })
+          : [];
+
       await tx.seller.update({
         where: { id: sellerId },
         data: {
@@ -381,7 +390,7 @@ export class SellersService {
         data: {
           sellerId,
           status: 'pending',
-          profileSnapshot: this.buildVerificationSnapshot(seller),
+          profileSnapshot: this.buildVerificationSnapshot(seller, sellerDocs),
           submittedByUserId: actorId,
         },
       });
@@ -1089,8 +1098,16 @@ export class SellersService {
     }
   }
 
-  private buildVerificationSnapshot(seller: Seller): Prisma.InputJsonObject {
-    return {
+  private buildVerificationSnapshot(
+    seller: Seller,
+    docs?: Array<{
+      id: bigint;
+      documentTypeCode: string;
+      status: string;
+      checksumSha256: string;
+    }>,
+  ): Prisma.InputJsonObject {
+    const base: Record<string, Prisma.InputJsonValue | null> = {
       legal_name: seller.legalName,
       store_name: seller.storeName,
       store_slug: seller.storeSlug,
@@ -1101,6 +1118,17 @@ export class SellersService {
       phone: seller.phone,
       country_code: seller.countryCode,
     };
+
+    if (docs && docs.length > 0) {
+      base.documents = docs.map((d) => ({
+        id: d.id.toString(),
+        document_type_code: d.documentTypeCode,
+        status: d.status,
+        checksum_sha256: d.checksumSha256,
+      }));
+    }
+
+    return base;
   }
 
   private hashToken(rawToken: string): string {

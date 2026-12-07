@@ -234,7 +234,97 @@ async function main(): Promise<void> {
       }
     }
 
-    console.log('Seeded baseline roles and permissions successfully.');
+    const documentTypes = [
+      {
+        code: 'seller_trade_license',
+        name: 'Trade License / Business Registration',
+        appliesTo: 'seller',
+        countryCode: null,
+        isRequired: true,
+        hasExpiry: true,
+        isActive: true,
+      },
+      {
+        code: 'seller_tax_certificate',
+        name: 'Tax Identification Certificate (TIN)',
+        appliesTo: 'seller',
+        countryCode: null,
+        isRequired: true,
+        hasExpiry: false,
+        isActive: true,
+      },
+      {
+        code: 'seller_owner_id',
+        name: 'Owner / Authorized Signatory ID (NID / Passport)',
+        appliesTo: 'seller',
+        countryCode: null,
+        isRequired: true,
+        hasExpiry: true,
+        isActive: true,
+      },
+      {
+        code: 'seller_bank_proof',
+        name: 'Bank Account / MFS Ownership Proof',
+        appliesTo: 'seller',
+        countryCode: null,
+        isRequired: true,
+        hasExpiry: false,
+        isActive: true,
+      },
+      {
+        code: 'company_trade_license',
+        name: 'Company Trade License / Certificate of Incorporation',
+        appliesTo: 'company',
+        countryCode: null,
+        isRequired: true,
+        hasExpiry: true,
+        isActive: true,
+      },
+      {
+        code: 'company_tax_certificate',
+        name: 'Company Tax Registration (TIN)',
+        appliesTo: 'company',
+        countryCode: null,
+        isRequired: true,
+        hasExpiry: false,
+        isActive: true,
+      },
+      {
+        code: 'company_vat_certificate',
+        name: 'VAT / BIN Registration Certificate',
+        appliesTo: 'company',
+        countryCode: null,
+        isRequired: false,
+        hasExpiry: false,
+        isActive: true,
+      },
+      {
+        code: 'company_tax_exemption_certificate',
+        name: 'Tax Exemption Certificate',
+        appliesTo: 'company',
+        countryCode: null,
+        isRequired: false,
+        hasExpiry: true,
+        isActive: true,
+      },
+    ];
+
+    for (const docType of documentTypes) {
+      await prisma.documentType.upsert({
+        where: { code: docType.code },
+        update: {
+          name: docType.name,
+          appliesTo: docType.appliesTo,
+          countryCode: docType.countryCode,
+          isRequired: docType.isRequired,
+          hasExpiry: docType.hasExpiry,
+          isActive: docType.isActive,
+        },
+        create: docType,
+      });
+    }
+
+    console.log('Seeded baseline roles, permissions, and document types successfully.');
   } finally {
     await prisma.$disconnect();
     await pool.end();
