@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import {
+  type Document,
   type Prisma,
   type Seller,
   type SellerPayoutMethod,
@@ -21,6 +22,11 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
 import { AuthService } from '../auth/auth.service';
 import { encryptSecret } from '../auth/utils/crypto-secret.util';
+import {
+  DocumentsService,
+  type PreparedSellerDocument,
+  type SellerUploadFileFields,
+} from '../documents/documents.service';
 import { EmailService } from '../notifications/email.service';
 import { SmsService } from '../notifications/sms.service';
 import {
@@ -88,13 +94,18 @@ export class SellersService {
     private readonly smsService: SmsService,
     @Optional() private readonly auditLog?: AuditLogService,
     @Optional() private readonly authService?: AuthService,
+    @Optional() private readonly documentsService?: DocumentsService,
   ) {}
 
   parseId(rawId: string, label = 'ID'): bigint {
     return parseNumericId(rawId, label);
   }
 
-  async createSeller(rawUserId: string, input: CreateSellerInput): Promise<SellerDto> {
+  async createSeller(
+    rawUserId: string,
+    input: CreateSellerInput,
+    files?: SellerUploadFileFields,
+  ): Promise<SellerDto> {
     const userId = this.parseId(rawUserId, 'user ID');
 
     const user = await this.prisma.user.findUnique({
@@ -123,102 +134,126 @@ export class SellersService {
       });
     }
 
-    const seller = await this.prisma.$transaction(async (tx) => {
-      const [existingMembership, existingOwnedStore, slugConflict] = await Promise.all([
-        tx.sellerMember.findUnique({
-          where: { userId },
-          select: { id: true },
-        }),
-        tx.seller.findUnique({
-          where: { createdByUserId: userId },
-          select: { id: true },
-        }),
-        tx.seller.findUnique({
-          where: { storeSlug: input.store_slug },
-          select: { id: true },
-        }),
-      ]);
+    const preparedDocs: PreparedSellerDocument[] = this.documentsService
+      ? await this.documentsService.prepareSellerCreationDocuments(files, input.country_code)
+      : [];
 
-      if (existingMembership || existingOwnedStore) {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message: 'A user can own or belong to only one seller store',
+    const writtenStorageKeys: string[] = [];
+    let createdResult: { seller: Seller; documents: Document[] };
+    try {
+      createdResult = await this.prisma.$transaction(async (tx) => {
+        const [existingMembership, existingOwnedStore] = await Promise.all([
+          tx.sellerMember.findUnique({
+            where: { userId },
+            select: { id: true },
+          }),
+          tx.seller.findUnique({
+            where: { createdByUserId: userId },
+            select: { id: true },
+          }),
+        ]);
+
+        if (existingMembership || existingOwnedStore) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            code: ErrorCode.CONFLICT,
+            message: 'A user can own or belong to only one seller store',
+          });
+        }
+
+        const resolvedSlug = await this.resolveUniqueStoreSlugTx(
+          tx,
+          input.store_name,
+          input.store_slug,
+        );
+
+        const ownerRole = await this.upsertSellerRoleTx(tx, 'seller_owner');
+        const now = new Date();
+
+        const createdSeller = await tx.seller.create({
+          data: {
+            legalName: input.legal_name,
+            storeName: input.store_name,
+            storeSlug: resolvedSlug,
+            taxId: input.tax_id ?? null,
+            vatNumber: input.vat_number ?? null,
+            tradeLicenseNumber: input.trade_license_number ?? null,
+            email: input.email ?? null,
+            phone: input.phone ?? null,
+            addressLine1: input.address_line1 ?? null,
+            addressLine2: input.address_line2 ?? null,
+            city: input.city ?? null,
+            region: input.region ?? null,
+            postalCode: input.postal_code ?? null,
+            countryCode: input.country_code,
+            defaultCurrencyCode: input.default_currency_code,
+            defaultLocale: input.default_locale ?? null,
+            timezone: input.timezone ?? null,
+            logoUrl: input.logo_url ?? null,
+            bannerUrl: input.banner_url ?? null,
+            description: input.description ?? null,
+            b2bMinOrderValue: input.b2b_min_order_value,
+            b2bMinOrderCurrencyCode: input.b2b_min_order_currency_code,
+            termsAcceptedAt: now,
+            createdByUserId: userId,
+          },
         });
-      }
 
-      if (slugConflict) {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message: 'Store slug is already in use',
+        await tx.sellerMember.create({
+          data: {
+            sellerId: createdSeller.id,
+            userId,
+            roleId: ownerRole.id,
+            roleScope: 'seller',
+            status: 'active',
+          },
         });
-      }
 
-      const ownerRole = await this.upsertSellerRoleTx(tx, 'seller_owner');
-      const now = new Date();
+        const createdDocs =
+          preparedDocs.length > 0 && this.documentsService
+            ? await this.documentsService.persistSellerCreationDocumentsTx(
+                tx,
+                createdSeller.id,
+                userId,
+                preparedDocs,
+                writtenStorageKeys,
+              )
+            : [];
 
-      const createdSeller = await tx.seller.create({
-        data: {
-          legalName: input.legal_name,
-          storeName: input.store_name,
-          storeSlug: input.store_slug,
-          taxId: input.tax_id ?? null,
-          vatNumber: input.vat_number ?? null,
-          tradeLicenseNumber: input.trade_license_number ?? null,
-          email: input.email ?? null,
-          phone: input.phone ?? null,
-          addressLine1: input.address_line1 ?? null,
-          addressLine2: input.address_line2 ?? null,
-          city: input.city ?? null,
-          region: input.region ?? null,
-          postalCode: input.postal_code ?? null,
-          countryCode: input.country_code,
-          defaultCurrencyCode: input.default_currency_code,
-          defaultLocale: input.default_locale ?? null,
-          timezone: input.timezone ?? null,
-          logoUrl: input.logo_url ?? null,
-          bannerUrl: input.banner_url ?? null,
-          description: input.description ?? null,
-          b2bMinOrderValue: input.b2b_min_order_value,
-          b2bMinOrderCurrencyCode: input.b2b_min_order_currency_code,
-          termsAcceptedAt: now,
-          createdByUserId: userId,
-        },
+        await tx.sellerVerification.create({
+          data: {
+            sellerId: createdSeller.id,
+            status: 'pending',
+            profileSnapshot: this.buildVerificationSnapshot(createdSeller, createdDocs),
+            submittedByUserId: userId,
+          },
+        });
+
+        return { seller: createdSeller, documents: createdDocs };
       });
+    } catch (error) {
+      await this.documentsService?.cleanupStorageKeys(writtenStorageKeys);
+      throw error;
+    }
 
-      await tx.sellerMember.create({
-        data: {
-          sellerId: createdSeller.id,
-          userId,
-          roleId: ownerRole.id,
-          roleScope: 'seller',
-          status: 'active',
-        },
-      });
-
-      await tx.sellerVerification.create({
-        data: {
-          sellerId: createdSeller.id,
-          status: 'pending',
-          profileSnapshot: this.buildVerificationSnapshot(createdSeller),
-          submittedByUserId: userId,
-        },
-      });
-
-      return createdSeller;
-    });
+    const { seller, documents } = createdResult;
 
     await this.auditLog?.record({
       actorUserId: userId,
       action: 'SELLER_CREATED',
       entityType: 'seller',
       entityId: seller.id.toString(),
-      newValues: { store_name: seller.storeName, store_slug: seller.storeSlug },
+      newValues: {
+        store_name: seller.storeName,
+        store_slug: seller.storeSlug,
+        uploaded_documents_count: documents.length,
+      },
     });
 
-    this.logger.log(`Created seller store ${seller.id.toString()} by user ${rawUserId}`);
-    return this.toSellerDto(seller);
+    this.logger.log(
+      `Created seller store ${seller.id.toString()} by user ${rawUserId} (${documents.length} documents)`,
+    );
+    return this.toSellerDto(seller, documents);
   }
 
   async getMySeller(rawUserId: string): Promise<SellerWithMembershipDto> {
@@ -1131,11 +1166,66 @@ export class SellersService {
     return base;
   }
 
+  private slugifyStoreName(storeName: string): string {
+    const normalized = storeName
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 68)
+      .replace(/-+$/g, '');
+    return normalized.length >= 3 ? normalized : 'store';
+  }
+
+  private async resolveUniqueStoreSlugTx(
+    tx: Prisma.TransactionClient,
+    storeName: string,
+    requestedSlug?: string,
+  ): Promise<string> {
+    if (requestedSlug) {
+      const conflict = await tx.seller.findUnique({
+        where: { storeSlug: requestedSlug },
+        select: { id: true },
+      });
+      if (conflict) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'Store slug is already in use',
+        });
+      }
+      return requestedSlug;
+    }
+
+    const baseSlug = this.slugifyStoreName(storeName);
+    const baseTaken = await tx.seller.findUnique({
+      where: { storeSlug: baseSlug },
+      select: { id: true },
+    });
+    if (!baseTaken) {
+      return baseSlug;
+    }
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = `${baseSlug}-${randomBytes(3).toString('hex')}`;
+      const taken = await tx.seller.findUnique({
+        where: { storeSlug: candidate },
+        select: { id: true },
+      });
+      if (!taken) {
+        return candidate;
+      }
+    }
+
+    return `${baseSlug}-${Date.now().toString(36)}`;
+  }
+
   private hashToken(rawToken: string): string {
     return hashInvitationToken(rawToken);
   }
 
-  private toSellerDto(seller: Seller): SellerDto {
+  private toSellerDto(seller: Seller, documents?: Document[]): SellerDto {
     return {
       id: seller.id.toString(),
       legal_name: seller.legalName,
@@ -1167,6 +1257,9 @@ export class SellersService {
       created_by_user_id: seller.createdByUserId.toString(),
       created_at: seller.createdAt.toISOString(),
       updated_at: seller.updatedAt.toISOString(),
+      ...(documents && documents.length > 0 && this.documentsService
+        ? { documents: documents.map((d) => this.documentsService!.toDocumentDto(d)) }
+        : {}),
     };
   }
 

@@ -19,10 +19,29 @@ import {
   type UploadedDocumentFile,
 } from './dto/document.dto';
 import { StorageService } from './storage/storage.interface';
-import { inspectUploadedDocument } from './utils/file-validation.util';
+import { inspectUploadedDocument, type ValidatedDocumentFile } from './utils/file-validation.util';
 
 const PLATFORM_ADMIN_ROLES = new Set(['super_admin', 'platform_admin']);
 const SELLER_DOCUMENT_ROLES = new Set(['seller_owner', 'seller_manager']);
+
+export interface SellerUploadFileFields {
+  trade_license?: UploadedDocumentFile[];
+  tax_certificate?: UploadedDocumentFile[];
+  owner_id?: UploadedDocumentFile[];
+  bank_proof?: UploadedDocumentFile[];
+}
+
+export interface PreparedSellerDocument {
+  documentTypeCode: string;
+  validated: ValidatedDocumentFile;
+}
+
+const SELLER_FIELD_TYPE_MAP: ReadonlyArray<readonly [keyof SellerUploadFileFields, string]> = [
+  ['trade_license', 'seller_trade_license'],
+  ['tax_certificate', 'seller_tax_certificate'],
+  ['owner_id', 'seller_owner_id'],
+  ['bank_proof', 'seller_bank_proof'],
+];
 
 @Injectable()
 export class DocumentsService {
@@ -501,6 +520,86 @@ export class DocumentsService {
     }
   }
 
+  async prepareSellerCreationDocuments(
+    files: SellerUploadFileFields | undefined,
+    sellerCountryCode: string,
+  ): Promise<PreparedSellerDocument[]> {
+    const entries: Array<{ code: string; file: UploadedDocumentFile }> = [];
+    for (const [field, docTypeCode] of SELLER_FIELD_TYPE_MAP) {
+      const file = files?.[field]?.[0];
+      if (file) {
+        entries.push({ code: docTypeCode, file });
+      }
+    }
+
+    if (entries.length === 0) {
+      return [];
+    }
+
+    const prepared: PreparedSellerDocument[] = entries.map((entry) => ({
+      documentTypeCode: entry.code,
+      validated: inspectUploadedDocument(entry.file, this.config.documentMaxFileBytes),
+    }));
+
+    const docTypes = await this.prisma.documentType.findMany({
+      where: {
+        code: { in: entries.map((e) => e.code) },
+      },
+    });
+    const typeMap = new Map(docTypes.map((dt) => [dt.code, dt]));
+
+    for (const item of prepared) {
+      const docType = typeMap.get(item.documentTypeCode);
+      if (!docType || !docType.isActive || docType.appliesTo !== 'seller') {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: `Invalid or inactive seller document type "${item.documentTypeCode}"`,
+        });
+      }
+      this.assertDocumentCountryCompatible(docType, sellerCountryCode);
+    }
+
+    return prepared;
+  }
+
+  async persistSellerCreationDocumentsTx(
+    tx: Prisma.TransactionClient,
+    sellerId: bigint,
+    actorId: bigint,
+    prepared: PreparedSellerDocument[],
+    writtenStorageKeys: string[],
+  ): Promise<Document[]> {
+    const created: Document[] = [];
+    for (const item of prepared) {
+      const storageKey = `documents/seller/${sellerId.toString()}/${randomUUID()}${item.validated.extension}`;
+      await this.storage.putObject(storageKey, item.validated.buffer);
+      writtenStorageKeys.push(storageKey);
+
+      const doc = await tx.document.create({
+        data: {
+          documentTypeCode: item.documentTypeCode,
+          sellerId,
+          status: 'pending',
+          fileName: item.validated.fileName,
+          storageKey,
+          mimeType: item.validated.mimeType,
+          sizeBytes: BigInt(item.validated.sizeBytes),
+          checksumSha256: item.validated.checksumSha256,
+          uploadedByUserId: actorId,
+        },
+      });
+      created.push(doc);
+    }
+    return created;
+  }
+
+  async cleanupStorageKeys(storageKeys: string[]): Promise<void> {
+    await Promise.all(
+      storageKeys.map((key) => this.storage.deleteObject(key).catch(() => undefined)),
+    );
+  }
+
   private isPlatformAdmin(actor: AuthenticatedUser): boolean {
     return actor.roles.some((role) => PLATFORM_ADMIN_ROLES.has(role));
   }
@@ -517,7 +616,7 @@ export class DocumentsService {
     };
   }
 
-  private toDocumentDto(doc: Document): DocumentDto {
+  toDocumentDto(doc: Document): DocumentDto {
     return {
       id: doc.id.toString(),
       document_type_code: doc.documentTypeCode,

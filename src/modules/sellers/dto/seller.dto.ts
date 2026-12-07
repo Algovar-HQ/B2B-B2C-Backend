@@ -2,7 +2,27 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
 import { passwordPolicySchema } from '../../../common/validation/password-policy.schema';
 import { AuthTokensDto } from '../../auth/dto/auth.dto';
+import { DocumentDto } from '../../documents/dto/document.dto';
 import { UserProfileDto } from '../../users/dto/user.dto';
+
+function emptyToUndefined(value: unknown): unknown {
+  if (typeof value === 'string' && value.trim() === '') {
+    return undefined;
+  }
+  return value;
+}
+
+const multipartBooleanSchema = z.union([z.boolean(), z.string()]).transform((val, ctx) => {
+  if (typeof val === 'boolean') return val;
+  const normalized = val.trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1') return true;
+  if (normalized === 'false' || normalized === '0') return false;
+  ctx.addIssue({
+    code: 'custom',
+    message: `Invalid boolean value: "${val}"`,
+  });
+  return z.NEVER;
+});
 
 const slugSchema = z
   .string()
@@ -25,30 +45,41 @@ const decimalStringSchema = z
 export const createSellerSchema = z.object({
   legal_name: z.string().trim().min(2).max(160),
   store_name: z.string().trim().min(2).max(120),
-  store_slug: slugSchema,
-  tax_id: z.string().trim().min(2).max(64).optional(),
-  vat_number: z.string().trim().min(2).max(64).optional(),
-  trade_license_number: z.string().trim().min(2).max(80).optional(),
-  email: z.email().trim().toLowerCase().optional(),
-  phone: z.string().trim().min(6).max(30).optional(),
-  address_line1: z.string().trim().min(2).max(200).optional(),
-  address_line2: z.string().trim().max(200).optional(),
-  city: z.string().trim().min(2).max(80).optional(),
-  region: z.string().trim().min(2).max(80).optional(),
-  postal_code: z.string().trim().min(2).max(20).optional(),
-  country_code: z.string().trim().toUpperCase().length(2).default('BD'),
-  default_currency_code: z.string().trim().toUpperCase().length(3).default('BDT'),
-  default_locale: z.enum(['en', 'bn']).optional(),
-  timezone: z.string().trim().min(2).max(64).optional(),
-  logo_url: z.url().optional(),
-  banner_url: z.url().optional(),
-  description: z.string().trim().max(2000).optional(),
-  b2b_min_order_value: decimalStringSchema.default('0.00'),
-  b2b_min_order_currency_code: z.string().trim().toUpperCase().length(3).default('BDT'),
-  terms_accepted: z
-    .boolean()
-    .default(true)
-    .refine((value) => value === true, 'Seller terms must be accepted'),
+  store_slug: z.preprocess(emptyToUndefined, slugSchema.optional()),
+  tax_id: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(64).optional()),
+  vat_number: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(64).optional()),
+  trade_license_number: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(80).optional()),
+  email: z.preprocess(emptyToUndefined, z.email().trim().toLowerCase().optional()),
+  phone: z.preprocess(emptyToUndefined, z.string().trim().min(6).max(30).optional()),
+  address_line1: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(200).optional()),
+  address_line2: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  city: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(80).optional()),
+  region: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(80).optional()),
+  postal_code: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(20).optional()),
+  country_code: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().length(2).default('BD'),
+  ),
+  default_currency_code: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().length(3).default('BDT'),
+  ),
+  default_locale: z.preprocess(emptyToUndefined, z.enum(['en', 'bn']).optional()),
+  timezone: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(64).optional()),
+  logo_url: z.preprocess(emptyToUndefined, z.url().optional()),
+  banner_url: z.preprocess(emptyToUndefined, z.url().optional()),
+  description: z.preprocess(emptyToUndefined, z.string().trim().max(2000).optional()),
+  b2b_min_order_value: z.preprocess(emptyToUndefined, decimalStringSchema.default('0.00')),
+  b2b_min_order_currency_code: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().length(3).default('BDT'),
+  ),
+  terms_accepted: z.preprocess(
+    emptyToUndefined,
+    multipartBooleanSchema
+      .default(true)
+      .refine((value) => value === true, 'Seller terms must be accepted'),
+  ),
 });
 
 export type CreateSellerInput = z.infer<typeof createSellerSchema>;
@@ -60,8 +91,11 @@ export class CreateSellerDto {
   @ApiProperty({ example: 'Dhaka Supply Hub' })
   store_name!: string;
 
-  @ApiProperty({ example: 'dhaka-supply-hub' })
-  store_slug!: string;
+  @ApiPropertyOptional({
+    example: 'dhaka-supply-hub',
+    description: 'Optional URL slug; auto-generated from store_name when omitted',
+  })
+  store_slug?: string;
 
   @ApiPropertyOptional({ example: 'TIN-555111222' })
   tax_id?: string;
@@ -122,6 +156,34 @@ export class CreateSellerDto {
 
   @ApiPropertyOptional({ example: true })
   terms_accepted?: boolean;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Trade license PDF or image (seller_trade_license)',
+  })
+  trade_license?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'TIN / tax certificate PDF or image (seller_tax_certificate)',
+  })
+  tax_certificate?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Owner NID or passport PDF/image (seller_owner_id)',
+  })
+  owner_id?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Bank / MFS ownership proof PDF/image (seller_bank_proof)',
+  })
+  bank_proof?: unknown;
 }
 
 export const updateSellerSchema = z
@@ -349,6 +411,34 @@ export class OnboardSellerInvitationDto {
 
   @ApiPropertyOptional({ example: true })
   terms_accepted?: boolean;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Trade license PDF or image (seller_trade_license)',
+  })
+  trade_license?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'TIN / tax certificate PDF or image (seller_tax_certificate)',
+  })
+  tax_certificate?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Owner NID or passport PDF/image (seller_owner_id)',
+  })
+  owner_id?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Bank / MFS ownership proof PDF/image (seller_bank_proof)',
+  })
+  bank_proof?: unknown;
 }
 
 export const createSellerPayoutMethodSchema = z.object({
@@ -511,6 +601,9 @@ export class SellerDto {
 
   @ApiProperty()
   updated_at!: string;
+
+  @ApiPropertyOptional({ type: [DocumentDto] })
+  documents?: DocumentDto[];
 }
 
 export class SellerWithMembershipDto extends SellerDto {
@@ -606,8 +699,11 @@ export class SellerInvitationPreviewDto {
   @ApiProperty({ example: 'Dhaka Supply Hub' })
   store_name!: string;
 
-  @ApiProperty({ example: 'dhaka-supply-hub' })
-  store_slug!: string;
+  @ApiPropertyOptional({
+    example: 'dhaka-supply-hub',
+    description: 'Optional URL slug; auto-generated from store_name when omitted',
+  })
+  store_slug?: string;
 
   @ApiProperty({ example: 'seller_staff' })
   role_code!: string;

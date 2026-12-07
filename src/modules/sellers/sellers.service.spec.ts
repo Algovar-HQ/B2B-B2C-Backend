@@ -5,6 +5,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { type PrismaService } from '../../database/prisma.service';
 import { type AuthService } from '../auth/auth.service';
+import { type DocumentsService } from '../documents/documents.service';
 import { type EmailService } from '../notifications/email.service';
 import { type SmsService } from '../notifications/sms.service';
 import { SellersService } from './sellers.service';
@@ -358,5 +359,301 @@ describe('SellersService', () => {
     });
     expect(tx.invitation.create).not.toHaveBeenCalled();
     expect(sendInviteEmail).not.toHaveBeenCalled();
+  });
+
+  it('creates store with attached KYC documents in one call and rolls back stored files on DB error', async () => {
+    const now = new Date();
+    const tx = {
+      sellerMember: {
+        findUnique: jest.fn<() => Promise<null>>().mockResolvedValue(null),
+        create: jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: 1n }),
+      },
+      seller: {
+        findUnique: jest.fn<() => Promise<null>>().mockResolvedValue(null),
+        create: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 77n,
+          legalName: 'Single Call Ltd',
+          storeName: 'Single Call',
+          storeSlug: 'single-call',
+          taxId: null,
+          vatNumber: null,
+          tradeLicenseNumber: null,
+          email: null,
+          phone: null,
+          addressLine1: null,
+          addressLine2: null,
+          city: null,
+          region: null,
+          postalCode: null,
+          countryCode: 'BD',
+          defaultCurrencyCode: 'BDT',
+          defaultLocale: null,
+          timezone: null,
+          logoUrl: null,
+          bannerUrl: null,
+          description: null,
+          b2bMinOrderValue: '0.00',
+          b2bMinOrderCurrencyCode: 'BDT',
+          payoutHold: false,
+          verificationStatus: 'pending',
+          rejectionReason: null,
+          termsAcceptedAt: now,
+          approvedAt: null,
+          createdByUserId: 1n,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      },
+      role: {
+        upsert: jest
+          .fn<() => Promise<unknown>>()
+          .mockResolvedValue({ id: 2n, code: 'seller_owner' }),
+      },
+      sellerVerification: {
+        create: jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: 500n }),
+      },
+    };
+
+    const prisma = {
+      user: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 1n,
+          emailVerifiedAt: now,
+          phoneVerifiedAt: null,
+          isActive: true,
+        }),
+      },
+      $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as unknown as PrismaService;
+
+    const cleanupStorageKeys = jest.fn<() => Promise<void>>(() => Promise.resolve());
+    const persistSellerCreationDocumentsTx = jest.fn(
+      (
+        _tx: unknown,
+        sellerId: bigint,
+        _actorId: bigint,
+        _prepared: unknown[],
+        writtenKeys: string[],
+      ) => {
+        writtenKeys.push('documents/seller/77/mock.pdf');
+        return Promise.resolve([
+          {
+            id: 901n,
+            documentTypeCode: 'seller_trade_license',
+            sellerId,
+            companyId: null,
+            userId: null,
+            status: 'pending',
+            referenceNumber: null,
+            fileName: 'license.pdf',
+            storageKey: 'documents/seller/77/mock.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 16n,
+            checksumSha256: 'a'.repeat(64),
+            issuedOn: null,
+            expiresOn: null,
+            reviewedByUserId: null,
+            reviewedAt: null,
+            reviewNote: null,
+            replacesDocumentId: null,
+            uploadedByUserId: 1n,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]);
+      },
+    );
+
+    const mockDocsService = {
+      prepareSellerCreationDocuments: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([
+        {
+          documentTypeCode: 'seller_trade_license',
+          validated: {
+            fileName: 'license.pdf',
+            mimeType: 'application/pdf',
+            extension: '.pdf',
+            sizeBytes: 16,
+            checksumSha256: 'a'.repeat(64),
+            buffer: Buffer.from('%PDF-1.4\n'),
+          },
+        },
+      ]),
+      persistSellerCreationDocumentsTx,
+      cleanupStorageKeys,
+      toDocumentDto: jest.fn((doc: { id: bigint; documentTypeCode: string }) => ({
+        id: doc.id.toString(),
+        document_type_code: doc.documentTypeCode,
+        status: 'pending',
+      })),
+    } as unknown as DocumentsService;
+
+    const service = new SellersService(
+      prisma,
+      config,
+      emailService,
+      smsService,
+      undefined,
+      undefined,
+      mockDocsService,
+    );
+
+    const created = await service.createSeller(
+      '1',
+      {
+        legal_name: 'Single Call Ltd',
+        store_name: 'Single Call',
+        store_slug: 'single-call',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_value: '0.00',
+        b2b_min_order_currency_code: 'BDT',
+        terms_accepted: true,
+      },
+      {
+        trade_license: [
+          {
+            originalname: 'license.pdf',
+            mimetype: 'application/pdf',
+            size: 16,
+            buffer: Buffer.from('%PDF-1.4\n'),
+          },
+        ],
+      },
+    );
+
+    expect(created.id).toBe('77');
+    expect(created.documents).toHaveLength(1);
+    expect(tx.sellerVerification.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          profileSnapshot: expect.objectContaining({
+            documents: [
+              expect.objectContaining({
+                id: '901',
+                document_type_code: 'seller_trade_license',
+              }),
+            ],
+          }),
+        }),
+      }),
+    );
+
+    // If verification creation fails after writing files, cleanupStorageKeys removes written files
+    tx.sellerVerification.create.mockRejectedValueOnce(new Error('DB verification failure'));
+    await expect(
+      service.createSeller('1', {
+        legal_name: 'Single Call Ltd',
+        store_name: 'Single Call',
+        store_slug: 'single-call',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_value: '0.00',
+        b2b_min_order_currency_code: 'BDT',
+        terms_accepted: true,
+      }),
+    ).rejects.toThrow('DB verification failure');
+    expect(cleanupStorageKeys).toHaveBeenCalledWith(['documents/seller/77/mock.pdf']);
+  });
+
+  it('auto-generates unique store_slug from store_name when store_slug is omitted', async () => {
+    const now = new Date();
+    const createdPayloads: Array<{ storeSlug: string }> = [];
+    const sellerFindUnique = jest
+      .fn<() => Promise<{ id: bigint } | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 10n })
+      .mockResolvedValueOnce(null);
+
+    const tx = {
+      sellerMember: {
+        findUnique: jest.fn<() => Promise<null>>().mockResolvedValue(null),
+        create: jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: 1n }),
+      },
+      seller: {
+        findUnique: sellerFindUnique,
+        create: jest.fn(({ data }: { data: { storeSlug: string } }) => {
+          createdPayloads.push({ storeSlug: data.storeSlug });
+          return Promise.resolve({
+            id: BigInt(createdPayloads.length + 10),
+            legalName: 'Dhaka Supply Ltd',
+            storeName: 'Dhaka Supply & Hub!',
+            storeSlug: data.storeSlug,
+            taxId: null,
+            vatNumber: null,
+            tradeLicenseNumber: null,
+            email: null,
+            phone: null,
+            addressLine1: null,
+            addressLine2: null,
+            city: null,
+            region: null,
+            postalCode: null,
+            countryCode: 'BD',
+            defaultCurrencyCode: 'BDT',
+            defaultLocale: null,
+            timezone: null,
+            logoUrl: null,
+            bannerUrl: null,
+            description: null,
+            b2bMinOrderValue: '0.00',
+            b2bMinOrderCurrencyCode: 'BDT',
+            payoutHold: false,
+            verificationStatus: 'pending',
+            rejectionReason: null,
+            termsAcceptedAt: now,
+            approvedAt: null,
+            createdByUserId: 1n,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }),
+      },
+      role: {
+        upsert: jest
+          .fn<() => Promise<unknown>>()
+          .mockResolvedValue({ id: 2n, code: 'seller_owner' }),
+      },
+      sellerVerification: {
+        create: jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: 1n }),
+      },
+    };
+
+    const prisma = {
+      user: {
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 1n,
+          emailVerifiedAt: now,
+          phoneVerifiedAt: null,
+          isActive: true,
+        }),
+      },
+      $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as unknown as PrismaService;
+
+    const service = new SellersService(prisma, config, emailService, smsService);
+
+    const first = await service.createSeller('1', {
+      legal_name: 'Dhaka Supply Ltd',
+      store_name: 'Dhaka Supply & Hub!',
+      country_code: 'BD',
+      default_currency_code: 'BDT',
+      b2b_min_order_value: '0.00',
+      b2b_min_order_currency_code: 'BDT',
+      terms_accepted: true,
+    });
+    expect(first.store_slug).toBe('dhaka-supply-hub');
+
+    const second = await service.createSeller('2', {
+      legal_name: 'Dhaka Supply Ltd',
+      store_name: 'Dhaka Supply & Hub!',
+      country_code: 'BD',
+      default_currency_code: 'BDT',
+      b2b_min_order_value: '0.00',
+      b2b_min_order_currency_code: 'BDT',
+      terms_accepted: true,
+    });
+    expect(second.store_slug).toMatch(/^dhaka-supply-hub-[0-9a-f]{6}$/);
   });
 });

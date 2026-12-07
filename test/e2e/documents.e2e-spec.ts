@@ -125,6 +125,28 @@ function createDocumentsTestPrismaMock() {
       updatedAt: new Date(),
     },
     {
+      code: 'seller_owner_id',
+      name: 'Owner / Authorized Signatory ID',
+      appliesTo: 'seller',
+      countryCode: null,
+      isRequired: true,
+      hasExpiry: true,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    {
+      code: 'seller_bank_proof',
+      name: 'Bank Account / MFS Ownership Proof',
+      appliesTo: 'seller',
+      countryCode: null,
+      isRequired: true,
+      hasExpiry: false,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    {
       code: 'company_trade_license',
       name: 'Company Trade License / Certificate of Incorporation',
       appliesTo: 'company',
@@ -389,8 +411,8 @@ function createDocumentsTestPrismaMock() {
           logoUrl: null,
           bannerUrl: null,
           description: null,
-          b2bMinOrderValue: '0.00',
-          b2bMinOrderCurrencyCode: 'BDT',
+          b2bMinOrderValue: data.b2bMinOrderValue ?? '0.00',
+          b2bMinOrderCurrencyCode: data.b2bMinOrderCurrencyCode ?? 'BDT',
           payoutHold: false,
           verificationStatus: 'pending',
           rejectionReason: null,
@@ -477,14 +499,20 @@ function createDocumentsTestPrismaMock() {
       }),
     },
     documentType: {
-      findMany: jest.fn(({ where }: { where?: { appliesTo?: string; isActive?: boolean } }) =>
-        Promise.resolve(
-          documentTypes.filter((dt) => {
-            if (where?.appliesTo && dt.appliesTo !== where.appliesTo) return false;
-            if (where?.isActive !== undefined && dt.isActive !== where.isActive) return false;
-            return true;
-          }),
-        ),
+      findMany: jest.fn(
+        ({
+          where,
+        }: {
+          where?: { appliesTo?: string; isActive?: boolean; code?: { in?: string[] } };
+        }) =>
+          Promise.resolve(
+            documentTypes.filter((dt) => {
+              if (where?.appliesTo && dt.appliesTo !== where.appliesTo) return false;
+              if (where?.isActive !== undefined && dt.isActive !== where.isActive) return false;
+              if (where?.code?.in && !where.code.in.includes(dt.code)) return false;
+              return true;
+            }),
+          ),
       ),
       findUnique: jest.fn(({ where }: { where: { code: string } }) =>
         Promise.resolve(documentTypes.find((dt) => dt.code === where.code) ?? null),
@@ -858,5 +886,97 @@ describe('Documents & Private Storage (e2e)', () => {
       .send({ decision: 'approved', review_note: 'Verified' })
       .expect(200);
     expect(approveRes.body.status).toBe('approved');
+  }, 30_000);
+
+  it('creates a seller store AND uploads multiple KYC documents in a single multipart POST /api/v1/sellers request', async () => {
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'onecall.seller@dhaka.com',
+        password: 'Password123!',
+        full_name: 'One Call Seller',
+        account_type: 'seller',
+      })
+      .expect(201);
+
+    const verifyRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'onecall.seller@dhaka.com',
+        code: dispatchedEmailOtps.get('onecall.seller@dhaka.com'),
+      })
+      .expect(201);
+    const token = verifyRes.body.tokens.access_token as string;
+
+    // 1. Invalid file content fails before creating the store
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${token}`)
+      .field('legal_name', 'One Call Ltd')
+      .field('store_name', 'One Call Store')
+      .field('terms_accepted', 'true')
+      .attach('trade_license', Buffer.from('<html/>'), {
+        filename: 'spoof.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(400);
+
+    // 2. Valid multipart request omits store_slug (auto-generated) and stores 3 KYC files atomically
+    const pdfBytes = Buffer.from('%PDF-1.4\nsingle-call-license\n');
+    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+
+    const storeRes = await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${token}`)
+      .field('legal_name', 'One Call Ltd')
+      .field('store_name', 'One Call Store')
+      .field('b2b_min_order_value', '1500.00')
+      .field('terms_accepted', 'true')
+      .attach('trade_license', pdfBytes, {
+        filename: 'trade-license.pdf',
+        contentType: 'application/pdf',
+      })
+      .attach('owner_id', jpgBytes, {
+        filename: 'owner-nid.jpg',
+        contentType: 'image/jpeg',
+      })
+      .attach('bank_proof', pngBytes, {
+        filename: 'bank-proof.png',
+        contentType: 'image/png',
+      })
+      .expect(201);
+
+    expect(storeRes.body.store_slug).toBe('one-call-store');
+    expect(storeRes.body.b2b_min_order_value).toBe('1500.00');
+    expect(storeRes.body.documents).toHaveLength(3);
+    const docs = storeRes.body.documents as Array<{ id: string; document_type_code: string }>;
+    expect(docs.map((d) => d.document_type_code)).toEqual(
+      expect.arrayContaining(['seller_trade_license', 'seller_owner_id', 'seller_bank_proof']),
+    );
+
+    const licenseDocId = docs.find((d) => d.document_type_code === 'seller_trade_license')!.id;
+
+    // Initial verification snapshot created with the store includes all 3 docs
+    expect(prismaMock.sellerVerification.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          profileSnapshot: expect.objectContaining({
+            documents: expect.arrayContaining([
+              expect.objectContaining({ document_type_code: 'seller_trade_license' }),
+              expect.objectContaining({ document_type_code: 'seller_owner_id' }),
+              expect.objectContaining({ document_type_code: 'seller_bank_proof' }),
+            ]),
+          }),
+        }),
+      }),
+    );
+
+    // Uploaded document is downloadable from private storage by authorized owner
+    const downloadRes = await request(app!.getHttpServer())
+      .get(`/api/v1/documents/${licenseDocId}/download`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(Buffer.from(downloadRes.body as Buffer).equals(pdfBytes)).toBe(true);
   }, 30_000);
 });

@@ -9,11 +9,15 @@ import {
   Query,
   Req,
   Res,
+  UploadedFiles,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConsumes,
   ApiOperation,
   ApiQuery,
   ApiResponse,
@@ -32,6 +36,7 @@ import {
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { AuthService } from '../auth/auth.service';
+import { type SellerUploadFileFields } from '../documents/documents.service';
 import { AllowPlatformAdminSeller, SellerRoles } from './decorators/seller-access.decorator';
 import {
   CreateSellerDto,
@@ -85,20 +90,31 @@ export class SellersController {
 
   @Post()
   @Roles('seller', 'super_admin', 'platform_admin')
+  @UseInterceptors(
+    FileFieldsInterceptor([
+      { name: 'trade_license', maxCount: 1 },
+      { name: 'tax_certificate', maxCount: 1 },
+      { name: 'owner_id', maxCount: 1 },
+      { name: 'bank_proof', maxCount: 1 },
+    ]),
+  )
+  @ApiConsumes('multipart/form-data', 'application/json')
   @ApiOperation({
     summary:
-      'Step 2 Seller Onboarding: Create a seller store (1 store per user, requires verified email or phone)',
+      'Step 2 Seller Onboarding: Create a seller store (1 store per user, optionally attach KYC documents in multipart/form-data)',
   })
   @ApiBody({ type: CreateSellerDto })
   @ApiResponse({ status: 201, type: SellerDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
   @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 413, type: ApiErrorResponseDto })
   createSeller(
     @CurrentUser() user: AuthenticatedUser,
+    @UploadedFiles() files: SellerUploadFileFields | undefined,
     @Body(new ZodValidationPipe(createSellerSchema)) body: CreateSellerInput,
   ): Promise<SellerDto> {
-    return this.sellersService.createSeller(user.id, body);
+    return this.sellersService.createSeller(user.id, body, files);
   }
 
   @Get('mine')
