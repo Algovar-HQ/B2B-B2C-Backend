@@ -600,8 +600,8 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
     );
   });
 
-  it('handles register -> HttpOnly cookie refresh -> reuse detection -> logout session invalidation', async () => {
-    const registerRes = await request(app!.getHttpServer())
+  it('handles register -> email OTP verify -> HttpOnly cookie refresh -> reuse detection -> logout session invalidation', async () => {
+    const registerInitRes = await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
         email: 'customer@example.com',
@@ -609,6 +609,38 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
         full_name: 'Customer One',
       })
       .expect(201);
+
+    expect(registerInitRes.body.email).toBe('customer@example.com');
+    expect(registerInitRes.body.tokens).toBeUndefined();
+    expect(registerInitRes.headers['set-cookie']).toBeUndefined();
+
+    // User cannot log in before verifying email OTP (account does not exist yet)
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'customer@example.com', password: 'CustomerPass123!' })
+      .expect(401);
+
+    const regOtp = dispatchedEmailOtps.get('customer@example.com');
+    expect(regOtp).toMatch(/^\d{6}$/);
+
+    // Invalid OTP returns 401 and keeps pending registration intact
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({ email: 'customer@example.com', code: regOtp === '000000' ? '111111' : '000000' })
+      .expect(401);
+
+    // Resend within cooldown returns 429
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/resend')
+      .send({ email: 'customer@example.com' })
+      .expect(429);
+
+    const registerRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({ email: 'customer@example.com', code: regOtp })
+      .expect(201);
+
+    expect(registerRes.body.user.email_verified_at).toBeTruthy();
 
     const setCookieHeader = registerRes.headers['set-cookie'];
     expect(Array.isArray(setCookieHeader)).toBe(true);
@@ -758,27 +790,19 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
 
     expect(otpLoginRes.body.tokens.access_token).toBeTruthy();
 
-    // Email verification + password reset for email-registered account
+    // Email-registered account is already verified at registration; password reset works via email OTP
     const loginRes = await request(app!.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: 'customer@example.com', password: 'CustomerPass123!' })
       .expect(200);
 
+    expect(loginRes.body.user.email_verified_at).toBeTruthy();
     const customerAccess = loginRes.body.tokens.access_token as string;
 
     await request(app!.getHttpServer())
       .post('/api/v1/auth/verify-email/request')
       .set('Authorization', `Bearer ${customerAccess}`)
-      .expect(200);
-
-    const emailCode = dispatchedEmailOtps.get('customer@example.com');
-    expect(emailCode).toMatch(/^\d{6}$/);
-
-    await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/confirm')
-      .set('Authorization', `Bearer ${customerAccess}`)
-      .send({ code: emailCode })
-      .expect(200);
+      .expect(400);
 
     await request(app!.getHttpServer())
       .post('/api/v1/auth/password/forgot')
@@ -868,6 +892,14 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
         email: 'lockout@example.com',
         password: 'LockoutPass123!',
         full_name: 'Lockout User',
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'lockout@example.com',
+        code: dispatchedEmailOtps.get('lockout@example.com'),
       })
       .expect(201);
 

@@ -12,6 +12,8 @@ import { EmailService } from '../../src/modules/notifications/email.service';
 import { SmsService } from '../../src/modules/notifications/sms.service';
 import { RedisService } from '../../src/redis/redis.service';
 
+const dispatchedEmailOtps = new Map<string, string>();
+
 interface MockUser {
   id: bigint;
   email: string | null;
@@ -514,7 +516,10 @@ describe('Platform Staff Single-Step Invitations (e2e)', () => {
       .overrideProvider(EmailService)
       .useValue({
         isConfigured: () => true,
-        sendOtpEmail: jest.fn(() => Promise.resolve()),
+        sendOtpEmail: jest.fn((to: string, code: string) => {
+          dispatchedEmailOtps.set(to, code);
+          return Promise.resolve();
+        }),
         sendSellerInvitationEmail: jest.fn(() => Promise.resolve()),
         sendPlatformInvitationEmail: jest.fn((to: string, _roleName: string, token: string) => {
           dispatchedPlatformInvites.set(to, token);
@@ -543,13 +548,21 @@ describe('Platform Staff Single-Step Invitations (e2e)', () => {
   });
 
   it('allows super_admin to invite new platform staff, onboards in one step, blocks existing users, and revokes on suspend', async () => {
-    const custReg = await request(app!.getHttpServer())
+    await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
         email: 'shopper@example.com',
         password: 'Password123!',
         full_name: 'Shopper One',
         account_type: 'customer',
+      })
+      .expect(201);
+
+    const custReg = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'shopper@example.com',
+        code: dispatchedEmailOtps.get('shopper@example.com'),
       })
       .expect(201);
 

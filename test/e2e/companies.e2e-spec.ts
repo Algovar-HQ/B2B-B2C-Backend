@@ -457,9 +457,9 @@ describe('Companies B2B Onboarding (e2e)', () => {
     }
   });
 
-  it('requires verified email/phone, enforces 1 company per user, isolates owners, and supports admin KYB verification', async () => {
-    // 1. B2C customer cannot create a company (403)
-    const custReg = await request(app!.getHttpServer())
+  it('verifies email before creating user, enforces 1 company per user, isolates owners, and supports admin KYB verification', async () => {
+    // 1. B2C customer registers + verifies email, then cannot create a company (403)
+    await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
         email: 'retail@example.com',
@@ -469,14 +469,22 @@ describe('Companies B2B Onboarding (e2e)', () => {
       })
       .expect(201);
 
+    const custReg = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'retail@example.com',
+        code: dispatchedEmailOtps.get('retail@example.com'),
+      })
+      .expect(201);
+
     await request(app!.getHttpServer())
       .post('/api/v1/companies')
       .set('Authorization', `Bearer ${custReg.body.tokens.access_token}`)
       .send({ legal_name: 'Blocked Retail Co' })
       .expect(403);
 
-    // 2. Unverified b2b_buyer cannot create a company (403)
-    const buyerReg = await request(app!.getHttpServer())
+    // 2. Pending b2b_buyer cannot log in before verifying email OTP (401)
+    await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
         email: 'owner@apex.com',
@@ -486,26 +494,22 @@ describe('Companies B2B Onboarding (e2e)', () => {
       })
       .expect(201);
 
-    const ownerToken = buyerReg.body.tokens.access_token as string;
-
-    const unverifiedRes = await request(app!.getHttpServer())
-      .post('/api/v1/companies')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ legal_name: 'Apex Ltd' })
-      .expect(403);
-    expect(unverifiedRes.body.error.message).toContain('Verify your email or phone');
-
-    // 3. Verify email via OTP flow
     await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/request')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .expect(200);
+      .post('/api/v1/auth/login')
+      .send({ email: 'owner@apex.com', password: 'Password123!' })
+      .expect(401);
 
-    await request(app!.getHttpServer())
-      .post('/api/v1/auth/verify-email/confirm')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ code: dispatchedEmailOtps.get('owner@apex.com') })
-      .expect(200);
+    // 3. Verify 6-digit OTP to create verified b2b_buyer account
+    const buyerVerifyRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'owner@apex.com',
+        code: dispatchedEmailOtps.get('owner@apex.com'),
+      })
+      .expect(201);
+
+    expect(buyerVerifyRes.body.user.email_verified_at).toBeTruthy();
+    const ownerToken = buyerVerifyRes.body.tokens.access_token as string;
 
     // 4. Verified b2b_buyer creates ONE company, and second creation is rejected (409)
     const companyRes = await request(app!.getHttpServer())
@@ -534,13 +538,21 @@ describe('Companies B2B Onboarding (e2e)', () => {
     expect(meRes.body.id).toBe(companyId);
 
     // 5. Another buyer cannot view or update someone else's company (403)
-    const otherBuyerReg = await request(app!.getHttpServer())
+    await request(app!.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
         email: 'other@apex.com',
         password: 'Password123!',
         full_name: 'Other Buyer',
         account_type: 'b2b_buyer',
+      })
+      .expect(201);
+
+    const otherBuyerReg = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'other@apex.com',
+        code: dispatchedEmailOtps.get('other@apex.com'),
       })
       .expect(201);
 
