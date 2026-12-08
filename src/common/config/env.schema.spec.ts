@@ -25,6 +25,41 @@ describe('validateEnv', () => {
     expect(parsed.COOKIE_REFRESH_NAME).toBe('refresh_token');
     expect(parsed.COOKIE_SAME_SITE).toBe('lax');
     expect(parsed.COOKIE_PATH).toBe('/api/v1/auth');
+    expect(parsed.EMAIL_PROVIDER).toBe('smtp');
+  });
+
+  it('validates resend and brevo email provider configuration', () => {
+    expect(() =>
+      validateEnv({
+        ...validBase,
+        EMAIL_PROVIDER: 'resend',
+      }),
+    ).toThrow(/RESEND_API_KEY/);
+
+    expect(() =>
+      validateEnv({
+        ...validBase,
+        EMAIL_PROVIDER: 'brevo',
+      }),
+    ).toThrow(/BREVO_API_KEY/);
+
+    const resendParsed = validateEnv({
+      ...validBase,
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: 're_test_123',
+      EMAIL_FROM: 'onboarding@resend.dev',
+    });
+    expect(resendParsed.EMAIL_PROVIDER).toBe('resend');
+    expect(resendParsed.EMAIL_FROM).toBe('onboarding@resend.dev');
+
+    const brevoParsed = validateEnv({
+      ...validBase,
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'xkeysib-test-123',
+      EMAIL_FROM: 'sender@example.com',
+    });
+    expect(brevoParsed.EMAIL_PROVIDER).toBe('brevo');
+    expect(brevoParsed.EMAIL_FROM).toBe('sender@example.com');
   });
 
   it('disables Swagger by default in production unless explicitly enabled', () => {
