@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { type Express } from 'express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -13,6 +14,10 @@ async function bootstrap(): Promise<void> {
   });
 
   const config = app.get(AppConfigService);
+
+  if (config.trustProxy) {
+    (app.getHttpAdapter().getInstance() as Express).set('trust proxy', 1);
+  }
 
   app.use(helmet());
   app.use(cookieParser());

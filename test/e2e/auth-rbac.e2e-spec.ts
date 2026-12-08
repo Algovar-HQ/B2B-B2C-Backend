@@ -7,6 +7,7 @@ import request from 'supertest';
 import { type App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { AppConfigService } from '../../src/common/config/app-config.service';
+import { GoogleOAuthService } from '../../src/modules/auth/google-oauth.service';
 import { generateTotpCode } from '../../src/modules/auth/utils/totp.util';
 import { PrismaService } from '../../src/database/prisma.service';
 import { EmailService } from '../../src/modules/notifications/email.service';
@@ -81,8 +82,22 @@ function createInMemoryPrismaMock() {
   const otpChallenges: MockOtpChallenge[] = [];
   const backupCodes: Array<{ id: bigint; userId: bigint; codeHash: string; usedAt: Date | null }> =
     [];
+  const identities: Array<{
+    id: bigint;
+    userId: bigint;
+    provider: string;
+    providerUserId: string;
+    providerEmail: string | null;
+    emailVerified: boolean;
+    displayName: string | null;
+    avatarUrl: string | null;
+    lastLoginAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }> = [];
   const auditLogs: Array<Record<string, unknown>> = [];
   let backupSeq = 1n;
+  let identitySeq = 1n;
   const roles: Array<{ id: bigint; scope: string; code: string; name: string }> = [
     { id: roleSeq++, scope: 'customer', code: 'customer', name: 'Customer' },
     { id: roleSeq++, scope: 'platform', code: 'platform_admin', name: 'Platform Admin' },
@@ -179,8 +194,56 @@ function createInMemoryPrismaMock() {
         Object.assign(found, data, { updatedAt: new Date() });
         return Promise.resolve(buildUserWithAccess(found));
       }),
-      findMany: jest.fn(() => Promise.resolve(users.map(buildUserWithAccess))),
-      count: jest.fn(() => Promise.resolve(users.length)),
+      findMany: jest.fn(
+        (args?: {
+          where?: {
+            OR?: Array<{
+              email?: { contains: string };
+              fullName?: { contains: string };
+              phone?: { contains: string };
+            }>;
+          };
+        }) => {
+          const search =
+            args?.where?.OR?.find(
+              (clause) => clause.email?.contains,
+            )?.email?.contains.toLowerCase() ?? '';
+          const matched = search
+            ? users.filter(
+                (u) =>
+                  u.email.toLowerCase().includes(search) ||
+                  u.fullName.toLowerCase().includes(search) ||
+                  (u.phone ?? '').toLowerCase().includes(search),
+              )
+            : users;
+          return Promise.resolve(matched.map(buildUserWithAccess));
+        },
+      ),
+      count: jest.fn(
+        (args?: {
+          where?: {
+            OR?: Array<{
+              email?: { contains: string };
+            }>;
+          };
+        }) => {
+          const search =
+            args?.where?.OR?.find(
+              (clause) => clause.email?.contains,
+            )?.email?.contains.toLowerCase() ?? '';
+          if (!search) {
+            return Promise.resolve(users.length);
+          }
+          return Promise.resolve(
+            users.filter(
+              (u) =>
+                u.email.toLowerCase().includes(search) ||
+                u.fullName.toLowerCase().includes(search) ||
+                (u.phone ?? '').toLowerCase().includes(search),
+            ).length,
+          );
+        },
+      ),
     },
     role: {
       upsert: jest.fn(
@@ -444,6 +507,94 @@ function createInMemoryPrismaMock() {
         return Promise.resolve(data);
       }),
     },
+    userIdentity: {
+      findUnique: jest.fn(
+        ({
+          where,
+          include,
+        }: {
+          where: {
+            provider_providerUserId?: { provider: string; providerUserId: string };
+            userId_provider?: { userId: bigint; provider: string };
+          };
+          include?: { user?: unknown };
+        }) => {
+          const found = identities.find(
+            (i) =>
+              (where.provider_providerUserId &&
+                i.provider === where.provider_providerUserId.provider &&
+                i.providerUserId === where.provider_providerUserId.providerUserId) ||
+              (where.userId_provider &&
+                i.userId === where.userId_provider.userId &&
+                i.provider === where.userId_provider.provider),
+          );
+          if (!found) return Promise.resolve(null);
+          if (include?.user) {
+            const linkedUser = users.find((u) => u.id === found.userId);
+            return Promise.resolve({ ...found, user: linkedUser ?? null });
+          }
+          return Promise.resolve(found);
+        },
+      ),
+      findMany: jest.fn(({ where }: { where: { userId: bigint } }) =>
+        Promise.resolve(identities.filter((i) => i.userId === where.userId)),
+      ),
+      create: jest.fn(
+        ({
+          data,
+        }: {
+          data: {
+            userId: bigint;
+            provider: string;
+            providerUserId: string;
+            providerEmail?: string | null;
+            emailVerified?: boolean;
+            displayName?: string | null;
+            avatarUrl?: string | null;
+            lastLoginAt?: Date | null;
+          };
+        }) => {
+          const now = new Date();
+          const created = {
+            id: identitySeq++,
+            userId: data.userId,
+            provider: data.provider,
+            providerUserId: data.providerUserId,
+            providerEmail: data.providerEmail ?? null,
+            emailVerified: data.emailVerified ?? false,
+            displayName: data.displayName ?? null,
+            avatarUrl: data.avatarUrl ?? null,
+            lastLoginAt: data.lastLoginAt ?? null,
+            createdAt: now,
+            updatedAt: now,
+          };
+          identities.push(created);
+          return Promise.resolve(created);
+        },
+      ),
+      update: jest.fn(
+        ({ where, data }: { where: { id: bigint }; data: Record<string, unknown> }) => {
+          const found = identities.find((i) => i.id === where.id);
+          if (!found) return Promise.reject(new Error('Identity not found'));
+          Object.assign(found, data, { updatedAt: new Date() });
+          return Promise.resolve(found);
+        },
+      ),
+      delete: jest.fn(({ where }: { where: { id: bigint } }) => {
+        const idx = identities.findIndex((i) => i.id === where.id);
+        if (idx === -1) return Promise.reject(new Error('Identity not found'));
+        const [removed] = identities.splice(idx, 1);
+        return Promise.resolve(removed);
+      }),
+      count: jest.fn(({ where }: { where: { userId: bigint; provider?: { not: string } } }) => {
+        const matched = identities.filter(
+          (i) =>
+            i.userId === where.userId &&
+            (where.provider?.not ? i.provider !== where.provider.not : true),
+        );
+        return Promise.resolve(matched.length);
+      }),
+    },
     $transaction: jest.fn((arg: unknown) => {
       if (typeof arg === 'function') {
         return (arg as (tx: unknown) => Promise<unknown>)(client);
@@ -506,9 +657,15 @@ function createInMemoryRedisMock() {
       return Promise.resolve();
     }),
     del: jest.fn((...keys: string[]) => {
-      for (const k of keys) store.delete(k);
+      for (const k of keys) {
+        store.delete(k);
+        counters.delete(k);
+      }
       return Promise.resolve();
     }),
+    resetCounters: () => {
+      counters.clear();
+    },
     incrWithTtl: jest.fn((key: string, windowSeconds: number) => {
       const now = Date.now();
       const existing = counters.get(key);
@@ -548,6 +705,68 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
     }),
   };
 
+  const googleOAuthMock = {
+    isAuthorizationCodeFlowConfigured: () => true,
+    isIdTokenVerificationConfigured: () => true,
+    getRequiredCallbackUrl: () => 'http://localhost:5000/api/v1/auth/oauth/google/callback',
+    getFrontendCallbackUrl: () => 'http://localhost:3000/auth/oauth/callback',
+    isAllowedRedirectUri: (uri: string) =>
+      uri === 'postmessage' || uri === 'http://localhost:5000/api/v1/auth/oauth/google/callback',
+    buildAuthorizationUrl: ({
+      state,
+      nonce,
+      redirectUri,
+    }: {
+      state: string;
+      nonce: string;
+      codeVerifier: string;
+      redirectUri: string;
+    }) =>
+      `https://accounts.google.com/o/oauth2/v2/auth?client_id=mock-client&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&state=${encodeURIComponent(state)}&nonce=${encodeURIComponent(nonce)}`,
+    verifyIdToken: jest.fn((idToken: string) => {
+      if (idToken === 'valid-google-id-token-new') {
+        return Promise.resolve({
+          providerUserId: 'google-sub-e2e-1',
+          email: 'google.user@example.com',
+          emailVerified: true,
+          fullName: 'Google E2E User',
+          avatarUrl: 'https://lh3.googleusercontent.com/e2e.png',
+        });
+      }
+      if (idToken === 'valid-google-id-token-link') {
+        return Promise.resolve({
+          providerUserId: 'google-sub-e2e-link-2',
+          email: 'linked.google@example.com',
+          emailVerified: true,
+          fullName: 'Linked Google Account',
+          avatarUrl: null,
+        });
+      }
+      return Promise.reject(new Error('Invalid test Google token'));
+    }),
+    exchangeCodeForProfile: jest.fn(({ code }: { code: string }) => {
+      if (code === 'google-auth-code-pkce') {
+        return Promise.resolve({
+          providerUserId: 'google-sub-e2e-link-2',
+          email: 'linked.google@example.com',
+          emailVerified: true,
+          fullName: 'Linked Google Account',
+          avatarUrl: null,
+        });
+      }
+      if (code === 'google-auth-code-conflict') {
+        return Promise.resolve({
+          providerUserId: 'google-sub-e2e-1',
+          email: 'google.user@example.com',
+          emailVerified: true,
+          fullName: 'Google E2E User',
+          avatarUrl: 'https://lh3.googleusercontent.com/e2e.png',
+        });
+      }
+      return Promise.reject(new Error('Invalid test Google auth code'));
+    }),
+  };
+
   beforeAll(async () => {
     await prismaMock.seedAdmin();
 
@@ -562,6 +781,8 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
       .useValue(emailMock)
       .overrideProvider(SmsService)
       .useValue(smsMock)
+      .overrideProvider(GoogleOAuthService)
+      .useValue(googleOAuthMock)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -916,5 +1137,186 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
       .expect(429);
 
     expect(lockedRes.body.error.code).toBe('TOO_MANY_REQUESTS');
+
+    // Admin unlocks account early -> user can log in immediately and change verified email via OTP
+    const adminLoginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'admin@example.com', password: 'AdminPass123!' })
+      .expect(200);
+    const adminToken = adminLoginRes.body.tokens.access_token as string;
+
+    const listRes = await request(app!.getHttpServer())
+      .get('/api/v1/users')
+      .query({ search: 'lockout@example.com' })
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const lockoutUserId = listRes.body.items[0].id as string;
+
+    await request(app!.getHttpServer())
+      .post(`/api/v1/users/${lockoutUserId}/unlock`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    redisMock.resetCounters();
+
+    const unlockedLoginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'lockout@example.com', password: 'LockoutPass123!' })
+      .expect(200);
+    const userToken = unlockedLoginRes.body.tokens.access_token as string;
+
+    // 2-step OTP email change
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/email/change/request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        new_email: 'lockout.updated@example.com',
+        current_password: 'LockoutPass123!',
+      })
+      .expect(200);
+
+    const changeCode = dispatchedEmailOtps.get('lockout.updated@example.com');
+    expect(changeCode).toMatch(/^\d{6}$/);
+
+    const changedProfileRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/email/change/confirm')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ code: changeCode })
+      .expect(200);
+    expect(changedProfileRes.body.email).toBe('lockout.updated@example.com');
+    expect(changedProfileRes.body.email_verified_at).toBeTruthy();
+
+    // Admin MFA recovery reset clears MFA and revokes active sessions
+    const mfaSetupRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/setup')
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/enable')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ code: generateTotpCode(mfaSetupRes.body.secret as string) })
+      .expect(200);
+
+    const resetMfaRes = await request(app!.getHttpServer())
+      .post(`/api/v1/users/${lockoutUserId}/mfa/reset`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(resetMfaRes.body.mfa_enabled).toBe(false);
+
+    // Previously issued token was revoked by admin MFA reset
+    await request(app!.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(401);
+  });
+
+  it('supports Google OAuth ID token login, PKCE redirect/exchange flow, password set, and account link/unlink', async () => {
+    const loginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/oauth/google')
+      .send({
+        id_token: 'valid-google-id-token-new',
+        account_type: 'b2b_buyer',
+      })
+      .expect(200);
+
+    expect(loginRes.body.user.email).toBe('google.user@example.com');
+    expect(loginRes.body.user.roles).toContain('b2b_buyer');
+    expect(loginRes.body.tokens.access_token).toBeTruthy();
+
+    const accessToken = loginRes.body.tokens.access_token as string;
+
+    const providersInitial = await request(app!.getHttpServer())
+      .get('/api/v1/auth/oauth/providers')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+    expect(providersInitial.body.has_password).toBe(false);
+    expect(providersInitial.body.identities).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          provider: 'google',
+          provider_email: 'google.user@example.com',
+          email_verified: true,
+        }),
+      ]),
+    );
+
+    // Cannot unlink Google while account has no password set
+    await request(app!.getHttpServer())
+      .delete('/api/v1/auth/oauth/google')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(400);
+
+    // Passwordless Google user can set an initial password without current_password
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/password/change')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ new_password: 'GoogleUserPass123!' })
+      .expect(200);
+
+    await request(app!.getHttpServer())
+      .delete('/api/v1/auth/oauth/google')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    const linkedRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/oauth/google/link')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ id_token: 'valid-google-id-token-link' })
+      .expect(200);
+    expect(linkedRes.body.has_password).toBe(true);
+    expect(linkedRes.body.identities).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          provider: 'google',
+          provider_email: 'linked.google@example.com',
+        }),
+      ]),
+    );
+
+    // Browser OAuth redirect + callback conflict check when email already has another Google link
+    const conflictStartRes = await request(app!.getHttpServer())
+      .get('/api/v1/auth/oauth/google')
+      .query({ response_mode: 'redirect' })
+      .expect(302);
+    const conflictState = new URL(conflictStartRes.headers.location).searchParams.get(
+      'state',
+    ) as string;
+    const conflictCallbackRes = await request(app!.getHttpServer())
+      .get('/api/v1/auth/oauth/google/callback')
+      .query({ code: 'google-auth-code-conflict', state: conflictState })
+      .expect(302);
+    expect(new URL(conflictCallbackRes.headers.location).searchParams.get('error')).toBe(
+      'oauth_failed',
+    );
+
+    // Browser OAuth redirect + callback + single-use opaque exchange code flow
+    const startRes = await request(app!.getHttpServer())
+      .get('/api/v1/auth/oauth/google')
+      .query({ response_mode: 'redirect' })
+      .expect(302);
+    const googleAuthUrl = new URL(startRes.headers.location);
+    const state = googleAuthUrl.searchParams.get('state') as string;
+    expect(state).toBeTruthy();
+
+    const callbackRes = await request(app!.getHttpServer())
+      .get('/api/v1/auth/oauth/google/callback')
+      .query({ code: 'google-auth-code-pkce', state })
+      .expect(302);
+    const frontendRedirectUrl = new URL(callbackRes.headers.location);
+    const exchangeCode = frontendRedirectUrl.searchParams.get('code') as string;
+    expect(exchangeCode).toBeTruthy();
+
+    const exchangedRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/oauth/exchange')
+      .send({ code: exchangeCode })
+      .expect(200);
+    expect(exchangedRes.body.user.email).toBe('google.user@example.com');
+    expect(exchangedRes.body.tokens.access_token).toBeTruthy();
+
+    // Replaying the single-use exchange code fails with 401
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/oauth/exchange')
+      .send({ code: exchangeCode })
+      .expect(401);
   });
 });

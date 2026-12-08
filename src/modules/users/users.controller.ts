@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -117,5 +127,40 @@ export class UsersController {
     @Body(new ZodValidationPipe(updateUserStatusSchema)) body: UpdateUserStatusInput,
   ): Promise<UserProfileDto> {
     return this.usersService.updateUserStatus(id, body.is_active);
+  }
+
+  @Post(':id/unlock')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('users:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Clear login lockout counters for a user account (admin only)' })
+  @ApiResponse({ status: 200, type: UserProfileDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  unlockUser(
+    @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<UserProfileDto> {
+    return this.usersService.unlockUser(id, admin.id);
+  }
+
+  @Post(':id/mfa/reset')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('users:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Reset MFA, remove backup codes, and revoke sessions for account recovery (admin only)',
+  })
+  @ApiResponse({ status: 200, type: UserProfileDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  resetUserMfa(
+    @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<UserProfileDto> {
+    return this.usersService.resetUserMfa(id, admin.id);
   }
 }

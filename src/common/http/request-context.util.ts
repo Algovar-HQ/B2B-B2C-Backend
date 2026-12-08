@@ -14,11 +14,8 @@ export interface CookieDescriptor {
 }
 
 export function extractRequestClientContext(req: Request): RequestClientContext {
-  const forwarded = req.headers['x-forwarded-for'];
-  const ipAddress =
-    typeof forwarded === 'string'
-      ? forwarded.split(',')[0].trim()
-      : (req.ip ?? req.socket.remoteAddress ?? null);
+  // Express populates req.ip safely from X-Forwarded-For only when "trust proxy" is enabled.
+  const ipAddress = req.ip || req.socket?.remoteAddress || null;
   const userAgentHeader = req.headers['user-agent'];
   const userAgent = typeof userAgentHeader === 'string' ? userAgentHeader : null;
   const requestId = (req as RequestWithContext).requestId ?? null;

@@ -7,10 +7,18 @@ import {
   HttpStatus,
   Param,
   Post,
+  Query,
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { type Request, type Response } from 'express';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -26,6 +34,7 @@ import {
 } from '../../common/http/request-context.util';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
+import { UserProfileDto } from '../users/dto/user.dto';
 import { AuthService } from './auth.service';
 import {
   AuthResponseDto,
@@ -68,6 +77,9 @@ import {
   ChangePasswordDto,
   type ChangePasswordInput,
   changePasswordSchema,
+  ConfirmEmailChangeDto,
+  type ConfirmEmailChangeInput,
+  confirmEmailChangeSchema,
   ForgotPasswordDto,
   type ForgotPasswordInput,
   forgotPasswordSchema,
@@ -78,6 +90,9 @@ import {
   OtpVerifyDto,
   type OtpVerifyInput,
   otpVerifySchema,
+  RequestEmailChangeDto,
+  type RequestEmailChangeInput,
+  requestEmailChangeSchema,
   ResetPasswordDto,
   type ResetPasswordInput,
   resetPasswordSchema,
@@ -85,6 +100,23 @@ import {
   type VerifyCodeConfirmInput,
   verifyCodeConfirmSchema,
 } from './dto/otp-password.dto';
+import {
+  type GoogleOAuthCallbackQuery,
+  googleOAuthCallbackQuerySchema,
+  GoogleOAuthLinkDto,
+  type GoogleOAuthLinkInput,
+  googleOAuthLinkSchema,
+  GoogleOAuthLoginDto,
+  type GoogleOAuthLoginInput,
+  googleOAuthLoginSchema,
+  type GoogleOAuthStartQuery,
+  googleOAuthStartQuerySchema,
+  OAuthAuthorizeUrlResponseDto,
+  OAuthExchangeDto,
+  type OAuthExchangeInput,
+  oauthExchangeSchema,
+  OAuthProvidersResponseDto,
+} from './dto/oauth.dto';
 import { MfaService } from './mfa.service';
 
 @ApiTags('Auth')
@@ -219,6 +251,7 @@ export class AuthController {
   }
 
   @Post('verify-email/request')
+  @RateLimit({ limit: 5, windowSeconds: 60, keyPrefix: 'auth:verify_email:request' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Send an email verification OTP via Google SMTP' })
@@ -234,6 +267,7 @@ export class AuthController {
   }
 
   @Post('verify-email/confirm')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:verify_email:confirm' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Confirm email address using 6-digit verification OTP' })
@@ -241,6 +275,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   confirmEmailVerification(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(verifyCodeConfirmSchema)) body: VerifyCodeConfirmInput,
@@ -248,7 +283,45 @@ export class AuthController {
     return this.authService.confirmEmailVerification(user.id, body.code);
   }
 
+  @Post('email/change/request')
+  @RateLimit({ limit: 5, windowSeconds: 60, keyPrefix: 'auth:email_change:request' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Send a 6-digit OTP to confirm changing the authenticated user email' })
+  @ApiBody({ type: RequestEmailChangeDto })
+  @ApiResponse({ status: 200, type: OtpDispatchResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  requestEmailChange(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(requestEmailChangeSchema)) body: RequestEmailChangeInput,
+  ): Promise<OtpDispatchResponseDto> {
+    return this.authService.requestEmailChange(user.id, body);
+  }
+
+  @Post('email/change/confirm')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:email_change:confirm' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Verify 6-digit OTP to finalize changing authenticated user email' })
+  @ApiBody({ type: ConfirmEmailChangeDto })
+  @ApiResponse({ status: 200, type: UserProfileDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  confirmEmailChange(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(confirmEmailChangeSchema)) body: ConfirmEmailChangeInput,
+    @Req() req: Request,
+  ): Promise<UserProfileDto> {
+    return this.authService.confirmEmailChange(user.id, body, this.extractContext(req));
+  }
+
   @Post('verify-phone/request')
+  @RateLimit({ limit: 5, windowSeconds: 60, keyPrefix: 'auth:verify_phone:request' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Send a phone verification OTP' })
@@ -264,6 +337,7 @@ export class AuthController {
   }
 
   @Post('verify-phone/confirm')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:verify_phone:confirm' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Confirm phone number using 6-digit verification OTP' })
@@ -271,6 +345,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   confirmPhoneVerification(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(verifyCodeConfirmSchema)) body: VerifyCodeConfirmInput,
@@ -314,6 +389,7 @@ export class AuthController {
   }
 
   @Post('password/change')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:password:change' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Change password for authenticated user and revoke other sessions' })
@@ -321,6 +397,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   changePassword(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePasswordInput,
@@ -329,17 +406,20 @@ export class AuthController {
   }
 
   @Post('mfa/setup')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:mfa:setup' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Initialize TOTP MFA setup and return secret + otpauth URI' })
   @ApiResponse({ status: 200, type: MfaSetupResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   setupMfa(@CurrentUser() user: AuthenticatedUser): Promise<MfaSetupResponseDto> {
     return this.mfaService.setupMfa(user.id);
   }
 
   @Post('mfa/enable')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:mfa:enable' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Confirm TOTP code to enable MFA and generate backup codes' })
@@ -347,6 +427,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: MfaEnableResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   enableMfa(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(mfaCodeBodySchema)) body: MfaCodeBodyInput,
@@ -356,6 +437,7 @@ export class AuthController {
   }
 
   @Post('mfa/disable')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:mfa:disable' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Disable TOTP MFA using current TOTP/backup code and password' })
@@ -363,6 +445,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   disableMfa(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(mfaDisableSchema)) body: MfaDisableInput,
@@ -394,6 +477,170 @@ export class AuthController {
       this.setRefreshCookie(res, result.tokens.refresh_token);
     }
     return result;
+  }
+
+  @Public()
+  @Get('oauth/google')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:google:start' })
+  @ApiOperation({
+    summary:
+      'Initiate Google OAuth 2.0 + PKCE login/registration (redirects to Google by default or returns JSON URL)',
+  })
+  @ApiQuery({ name: 'account_type', required: false, enum: ['customer', 'b2b_buyer', 'seller'] })
+  @ApiQuery({ name: 'locale', required: false, enum: ['en', 'bn'] })
+  @ApiQuery({ name: 'referral_code', required: false, type: String })
+  @ApiQuery({ name: 'marketing_opt_in', required: false, type: Boolean })
+  @ApiQuery({ name: 'response_mode', required: false, enum: ['redirect', 'json'] })
+  @ApiResponse({ status: 200, type: OAuthAuthorizeUrlResponseDto })
+  @ApiResponse({ status: 302, description: 'Redirect to Google OAuth consent screen' })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  async startGoogleOAuth(
+    @Query(new ZodValidationPipe(googleOAuthStartQuerySchema)) query: GoogleOAuthStartQuery,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<OAuthAuthorizeUrlResponseDto | undefined> {
+    const result = await this.authService.startGoogleOAuth(query);
+    if (query.response_mode === 'json') {
+      return result;
+    }
+    res.redirect(result.authorization_url);
+    return undefined;
+  }
+
+  @Public()
+  @Get('oauth/google/callback')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:google:callback' })
+  @ApiOperation({
+    summary:
+      'Handle Google OAuth 2.0 callback (redirects browser with one-time exchange code or returns AuthResponseDto in JSON mode)',
+  })
+  @ApiQuery({ name: 'code', required: false, type: String })
+  @ApiQuery({ name: 'state', required: false, type: String })
+  @ApiQuery({ name: 'error', required: false, type: String })
+  @ApiQuery({ name: 'error_description', required: false, type: String })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 302, description: 'Redirect to frontend callback with one-time code' })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  async googleOAuthCallback(
+    @Query(new ZodValidationPipe(googleOAuthCallbackQuerySchema)) query: GoogleOAuthCallbackQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthResponseDto | undefined> {
+    const outcome = await this.authService.handleGoogleOAuthCallback(
+      query,
+      this.extractContext(req),
+    );
+    if (outcome.responseMode === 'redirect') {
+      res.redirect(outcome.redirectUrl);
+      return undefined;
+    }
+    if (outcome.authResponse.tokens) {
+      this.setRefreshCookie(res, outcome.authResponse.tokens.refresh_token);
+    }
+    return outcome.authResponse;
+  }
+
+  @Public()
+  @Post('oauth/exchange')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:exchange' })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Exchange the one-time opaque OAuth redirect code for JWT tokens and HttpOnly refresh cookie',
+  })
+  @ApiBody({ type: OAuthExchangeDto })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  async exchangeOAuthCode(
+    @Body(new ZodValidationPipe(oauthExchangeSchema)) body: OAuthExchangeInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthResponseDto> {
+    const result = await this.authService.exchangeOAuthCode(body.code, this.extractContext(req));
+    if (result.tokens) {
+      this.setRefreshCookie(res, result.tokens.refresh_token);
+    }
+    return result;
+  }
+
+  @Public()
+  @Post('oauth/google')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:google:login' })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Authenticate or register directly with a Google OIDC id_token or authorization code (SPA/Mobile)',
+  })
+  @ApiBody({ type: GoogleOAuthLoginDto })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  async loginWithGoogle(
+    @Body(new ZodValidationPipe(googleOAuthLoginSchema)) body: GoogleOAuthLoginInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthResponseDto> {
+    const result = await this.authService.loginWithGoogle(body, this.extractContext(req));
+    if (result.tokens) {
+      this.setRefreshCookie(res, result.tokens.refresh_token);
+    }
+    return result;
+  }
+
+  @Get('oauth/providers')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'List linked OAuth providers and password status for the current user' })
+  @ApiResponse({ status: 200, type: OAuthProvidersResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  listOAuthProviders(@CurrentUser() user: AuthenticatedUser): Promise<OAuthProvidersResponseDto> {
+    return this.authService.listOAuthProviders(user.id);
+  }
+
+  @Post('oauth/google/link')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:oauth:google:link' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Link a Google account (via id_token or authorization code) to the authenticated user',
+  })
+  @ApiBody({ type: GoogleOAuthLinkDto })
+  @ApiResponse({ status: 200, type: OAuthProvidersResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  linkGoogleAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(googleOAuthLinkSchema)) body: GoogleOAuthLinkInput,
+    @Req() req: Request,
+  ): Promise<OAuthProvidersResponseDto> {
+    return this.authService.linkGoogleAccount(user.id, body, this.extractContext(req));
+  }
+
+  @Delete('oauth/google')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:oauth:google:unlink' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Unlink Google OAuth from the authenticated user account' })
+  @ApiResponse({ status: 200, type: LogoutResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  unlinkGoogleAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<LogoutResponseDto> {
+    return this.authService.unlinkGoogleAccount(user.id, this.extractContext(req));
   }
 
   @Public()

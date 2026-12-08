@@ -160,18 +160,47 @@ export class ResetPasswordDto {
 }
 
 export const changePasswordSchema = z.object({
-  current_password: z.string().min(1, 'Current password is required').max(128),
+  current_password: z.string().min(1).max(128).optional(),
   new_password: passwordPolicySchema,
 });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export class ChangePasswordDto {
-  @ApiProperty({ example: 'StrongPass123!' })
-  current_password!: string;
+  @ApiPropertyOptional({
+    example: 'StrongPass123!',
+    description: 'Required when the account already has a password',
+  })
+  current_password?: string;
 
   @ApiProperty({ example: 'NewStrongPass123!' })
   new_password!: string;
+}
+
+export const requestEmailChangeSchema = z.object({
+  new_email: z.email().trim().toLowerCase(),
+  current_password: z.string().min(1).max(128).optional(),
+});
+
+export type RequestEmailChangeInput = z.infer<typeof requestEmailChangeSchema>;
+
+export class RequestEmailChangeDto {
+  @ApiProperty({ example: 'new.email@company.com' })
+  new_email!: string;
+
+  @ApiPropertyOptional({ example: 'StrongPass123!' })
+  current_password?: string;
+}
+
+export const confirmEmailChangeSchema = z.object({
+  code: otpCodeSchema,
+});
+
+export type ConfirmEmailChangeInput = z.infer<typeof confirmEmailChangeSchema>;
+
+export class ConfirmEmailChangeDto {
+  @ApiProperty({ example: '123456' })
+  code!: string;
 }
 
 export class OtpDispatchResponseDto {

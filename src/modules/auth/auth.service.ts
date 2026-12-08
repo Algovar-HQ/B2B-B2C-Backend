@@ -31,12 +31,23 @@ import {
 } from './dto/auth.dto';
 import {
   type ChangePasswordInput,
+  type ConfirmEmailChangeInput,
   type ForgotPasswordInput,
   type OtpDispatchResponseDto,
   type OtpRequestInput,
   type OtpVerifyInput,
+  type RequestEmailChangeInput,
   type ResetPasswordInput,
 } from './dto/otp-password.dto';
+import {
+  type GoogleOAuthCallbackQuery,
+  type GoogleOAuthLinkInput,
+  type GoogleOAuthLoginInput,
+  type GoogleOAuthStartQuery,
+  type OAuthAuthorizeUrlResponseDto,
+  type OAuthProvidersResponseDto,
+} from './dto/oauth.dto';
+import { GoogleOAuthService, type VerifiedGoogleProfile } from './google-oauth.service';
 import { MfaService } from './mfa.service';
 import { OtpService } from './otp.service';
 import { parseDurationToSeconds } from './utils/duration.util';
@@ -44,6 +55,38 @@ import { constantTimeEqualsHex, hashScopedOtp } from './utils/otp-crypto.util';
 import { hashRefreshToken } from './utils/token-hash.util';
 
 export type { RequestClientContext };
+
+const OAUTH_STATE_TTL_SECONDS = 600;
+const OAUTH_EXCHANGE_TTL_SECONDS = 60;
+
+interface PendingGoogleOAuthState {
+  provider: 'google';
+  codeVerifier: string;
+  nonce: string;
+  redirectUri: string;
+  accountType: 'customer' | 'b2b_buyer' | 'seller';
+  locale: 'en' | 'bn';
+  referralCode: string | null;
+  marketingOptIn: boolean;
+  responseMode: 'redirect' | 'json';
+}
+
+interface PendingOAuthExchangeRecord {
+  userId: string;
+  provider: 'google';
+  isNewUser: boolean;
+  accountType: 'customer' | 'b2b_buyer' | 'seller';
+}
+
+export type GoogleOAuthCallbackOutcome =
+  | {
+      responseMode: 'redirect';
+      redirectUrl: string;
+    }
+  | {
+      responseMode: 'json';
+      authResponse: AuthResponseDto;
+    };
 
 interface PendingRegistrationRecord {
   email: string;
@@ -77,6 +120,7 @@ export class AuthService {
     @Optional() private readonly auditLog?: AuditLogService,
     @Optional() private readonly redis?: RedisService,
     @Optional() private readonly emailService?: EmailService,
+    @Optional() private readonly googleOAuth?: GoogleOAuthService,
   ) {}
 
   async register(input: RegisterInput): Promise<RegisterPendingResponseDto> {
@@ -385,12 +429,18 @@ export class AuthService {
 
     await this.redis.setJson(pendingKey, updatedRecord, ttlSeconds);
 
-    await this.emailService.sendOtpEmail(
-      email,
-      code,
-      'account registration',
-      Math.max(1, Math.ceil(ttlSeconds / 60)),
-    );
+    try {
+      await this.emailService.sendOtpEmail(
+        email,
+        code,
+        'account registration',
+        Math.max(1, Math.ceil(ttlSeconds / 60)),
+      );
+    } catch (error) {
+      const remainingTtl = Math.max(1, Math.ceil((pending.expiresAtMs - nowMs) / 1000));
+      await this.redis.setJson(pendingKey, pending, remainingTtl);
+      throw error;
+    }
 
     this.logger.log(`Resent registration OTP for ${email}`);
     return {
@@ -1319,6 +1369,778 @@ export class AuthService {
     };
   }
 
+  async startGoogleOAuth(query: GoogleOAuthStartQuery): Promise<OAuthAuthorizeUrlResponseDto> {
+    if (!this.googleOAuth || !this.redis?.isAvailable()) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Google OAuth service is unavailable',
+      });
+    }
+
+    const callbackUrl = this.googleOAuth.getRequiredCallbackUrl();
+
+    if (query.referral_code) {
+      const referrer = await this.prisma.user.findUnique({
+        where: { referralCode: query.referral_code },
+        select: { id: true },
+      });
+      if (!referrer) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Invalid referral code',
+        });
+      }
+    }
+
+    const state = randomBytes(32).toString('base64url');
+    const nonce = randomBytes(32).toString('base64url');
+    const codeVerifier = randomBytes(32).toString('base64url');
+
+    const pendingState: PendingGoogleOAuthState = {
+      provider: 'google',
+      codeVerifier,
+      nonce,
+      redirectUri: callbackUrl,
+      accountType: query.account_type ?? 'customer',
+      locale: query.locale ?? 'en',
+      referralCode: query.referral_code ?? null,
+      marketingOptIn: query.marketing_opt_in ?? false,
+      responseMode: query.response_mode ?? 'redirect',
+    };
+
+    await this.redis.setJson(this.oauthStateKey(state), pendingState, OAUTH_STATE_TTL_SECONDS);
+
+    const authorizationUrl = this.googleOAuth.buildAuthorizationUrl({
+      state,
+      nonce,
+      codeVerifier,
+      redirectUri: callbackUrl,
+    });
+
+    return {
+      authorization_url: authorizationUrl,
+      state,
+      expires_in_seconds: OAUTH_STATE_TTL_SECONDS,
+    };
+  }
+
+  async handleGoogleOAuthCallback(
+    query: GoogleOAuthCallbackQuery,
+    context: RequestClientContext,
+  ): Promise<GoogleOAuthCallbackOutcome> {
+    if (!this.googleOAuth || !this.redis?.isAvailable()) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Google OAuth service is unavailable',
+      });
+    }
+
+    if (!query.state) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Missing OAuth state parameter',
+      });
+    }
+
+    const stateKey = this.oauthStateKey(query.state);
+    const pendingState = await this.redis.getJson<PendingGoogleOAuthState>(stateKey);
+    await this.redis.del(stateKey);
+
+    if (!pendingState || pendingState.provider !== 'google') {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Invalid or expired OAuth state',
+      });
+    }
+
+    const frontendCallbackUrl = this.googleOAuth.getFrontendCallbackUrl();
+
+    if (query.error) {
+      if (pendingState.responseMode === 'redirect') {
+        const errorRedirect = new URL(frontendCallbackUrl);
+        errorRedirect.searchParams.set('error', query.error);
+        if (query.error_description) {
+          errorRedirect.searchParams.set('error_description', query.error_description);
+        }
+        return {
+          responseMode: 'redirect',
+          redirectUrl: errorRedirect.toString(),
+        };
+      }
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: query.error_description || 'Google authentication was cancelled or failed',
+      });
+    }
+
+    if (!query.code) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Missing Google authorization code',
+      });
+    }
+
+    try {
+      const googleProfile = await this.googleOAuth.exchangeCodeForProfile({
+        code: query.code,
+        redirectUri: pendingState.redirectUri,
+        codeVerifier: pendingState.codeVerifier,
+        expectedNonce: pendingState.nonce,
+      });
+
+      const resolved = await this.resolveOrCreateGoogleUser(
+        googleProfile,
+        {
+          accountType: pendingState.accountType,
+          locale: pendingState.locale,
+          referralCode: pendingState.referralCode ?? undefined,
+          marketingOptIn: pendingState.marketingOptIn,
+        },
+        context,
+      );
+
+      if (pendingState.responseMode === 'json') {
+        const authResponse = await this.completeGoogleUserSignIn(
+          resolved.userId,
+          resolved.isNewUser,
+          pendingState.accountType,
+          context,
+        );
+        return {
+          responseMode: 'json',
+          authResponse,
+        };
+      }
+
+      const exchangeCode = randomBytes(32).toString('base64url');
+      const exchangeRecord: PendingOAuthExchangeRecord = {
+        userId: resolved.userId.toString(),
+        provider: 'google',
+        isNewUser: resolved.isNewUser,
+        accountType: pendingState.accountType,
+      };
+      await this.redis.setJson(
+        this.oauthExchangeKey(exchangeCode),
+        exchangeRecord,
+        OAUTH_EXCHANGE_TTL_SECONDS,
+      );
+
+      const successRedirect = new URL(frontendCallbackUrl);
+      successRedirect.searchParams.set('code', exchangeCode);
+      return {
+        responseMode: 'redirect',
+        redirectUrl: successRedirect.toString(),
+      };
+    } catch (error) {
+      if (pendingState.responseMode === 'redirect' && error instanceof AppException) {
+        const errorRedirect = new URL(frontendCallbackUrl);
+        errorRedirect.searchParams.set('error', 'oauth_failed');
+        errorRedirect.searchParams.set('error_description', error.message);
+        return {
+          responseMode: 'redirect',
+          redirectUrl: errorRedirect.toString(),
+        };
+      }
+      throw error;
+    }
+  }
+
+  async exchangeOAuthCode(code: string, context: RequestClientContext): Promise<AuthResponseDto> {
+    if (!this.redis?.isAvailable()) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'OAuth exchange service is unavailable',
+      });
+    }
+
+    const exchangeKey = this.oauthExchangeKey(code);
+    const record = await this.redis.getJson<PendingOAuthExchangeRecord>(exchangeKey);
+    await this.redis.del(exchangeKey);
+
+    if (!record) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'OAuth exchange code is invalid or expired',
+      });
+    }
+
+    const userId = this.usersService.parseUserId(record.userId);
+    return this.completeGoogleUserSignIn(userId, record.isNewUser, record.accountType, context);
+  }
+
+  async loginWithGoogle(
+    input: GoogleOAuthLoginInput,
+    context: RequestClientContext,
+  ): Promise<AuthResponseDto> {
+    const googleProfile = await this.resolveGoogleProfileFromInput(input);
+
+    const resolved = await this.resolveOrCreateGoogleUser(
+      googleProfile,
+      {
+        accountType: input.account_type ?? 'customer',
+        locale: input.locale ?? 'en',
+        referralCode: input.referral_code,
+        marketingOptIn: input.marketing_opt_in ?? false,
+      },
+      context,
+    );
+
+    return this.completeGoogleUserSignIn(
+      resolved.userId,
+      resolved.isNewUser,
+      input.account_type ?? 'customer',
+      context,
+    );
+  }
+
+  async listOAuthProviders(rawUserId: string): Promise<OAuthProvidersResponseDto> {
+    const userId = this.usersService.parseUserId(rawUserId);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
+    });
+
+    if (!user) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'User account is unavailable',
+      });
+    }
+
+    const identities = await this.prisma.userIdentity.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return {
+      has_password: Boolean(user.passwordHash),
+      identities: identities.map((item) => ({
+        provider: item.provider,
+        provider_email: item.providerEmail,
+        email_verified: item.emailVerified,
+        display_name: item.displayName,
+        avatar_url: item.avatarUrl,
+        last_login_at: item.lastLoginAt ? item.lastLoginAt.toISOString() : null,
+        created_at: item.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async linkGoogleAccount(
+    rawUserId: string,
+    input: GoogleOAuthLinkInput,
+    context: RequestClientContext,
+  ): Promise<OAuthProvidersResponseDto> {
+    const userId = this.usersService.parseUserId(rawUserId);
+    const googleProfile = await this.resolveGoogleProfileFromInput(input);
+
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, isActive: true, email: true, emailVerifiedAt: true, avatarUrl: true },
+      });
+
+      if (!user || !user.isActive) {
+        throw new AppException({
+          statusCode: HttpStatus.UNAUTHORIZED,
+          code: ErrorCode.UNAUTHORIZED,
+          message: 'User account is unavailable',
+        });
+      }
+
+      const existingProviderIdentity = await tx.userIdentity.findUnique({
+        where: {
+          provider_providerUserId: {
+            provider: 'google',
+            providerUserId: googleProfile.providerUserId,
+          },
+        },
+      });
+
+      if (existingProviderIdentity && existingProviderIdentity.userId !== userId) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'This Google account is already linked to another user',
+        });
+      }
+
+      const userGoogleIdentity = await tx.userIdentity.findUnique({
+        where: {
+          userId_provider: {
+            userId,
+            provider: 'google',
+          },
+        },
+      });
+
+      if (
+        userGoogleIdentity &&
+        userGoogleIdentity.providerUserId !== googleProfile.providerUserId
+      ) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'A different Google account is already linked to your profile',
+        });
+      }
+
+      const now = new Date();
+      if (userGoogleIdentity) {
+        await tx.userIdentity.update({
+          where: { id: userGoogleIdentity.id },
+          data: {
+            providerEmail: googleProfile.email,
+            emailVerified: googleProfile.emailVerified,
+            displayName: googleProfile.fullName,
+            avatarUrl: googleProfile.avatarUrl,
+            lastLoginAt: now,
+          },
+        });
+      } else {
+        await tx.userIdentity.create({
+          data: {
+            userId,
+            provider: 'google',
+            providerUserId: googleProfile.providerUserId,
+            providerEmail: googleProfile.email,
+            emailVerified: googleProfile.emailVerified,
+            displayName: googleProfile.fullName,
+            avatarUrl: googleProfile.avatarUrl,
+            lastLoginAt: now,
+          },
+        });
+      }
+
+      if (!user.avatarUrl && googleProfile.avatarUrl) {
+        await tx.user.update({
+          where: { id: userId },
+          data: { avatarUrl: googleProfile.avatarUrl },
+        });
+      }
+    });
+
+    await this.recordAudit('AUTH_OAUTH_LINKED', userId, rawUserId, context, {
+      provider: 'google',
+      provider_email: googleProfile.email,
+    });
+    this.logger.log(`Linked Google OAuth account for user ${rawUserId}`);
+
+    return this.listOAuthProviders(rawUserId);
+  }
+
+  async unlinkGoogleAccount(
+    rawUserId: string,
+    context: RequestClientContext,
+  ): Promise<LogoutResponseDto> {
+    const userId = this.usersService.parseUserId(rawUserId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, passwordHash: true, isActive: true },
+      });
+
+      if (!user || !user.isActive) {
+        throw new AppException({
+          statusCode: HttpStatus.UNAUTHORIZED,
+          code: ErrorCode.UNAUTHORIZED,
+          message: 'User account is unavailable',
+        });
+      }
+
+      const identity = await tx.userIdentity.findUnique({
+        where: {
+          userId_provider: {
+            userId,
+            provider: 'google',
+          },
+        },
+      });
+
+      if (!identity) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'No Google account is linked to your profile',
+        });
+      }
+
+      const otherIdentityCount = await tx.userIdentity.count({
+        where: {
+          userId,
+          provider: { not: 'google' },
+        },
+      });
+
+      if (!user.passwordHash && otherIdentityCount === 0) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message:
+            'Set an account password before unlinking Google so you do not lose access to your account',
+        });
+      }
+
+      await tx.userIdentity.delete({
+        where: { id: identity.id },
+      });
+    });
+
+    await this.recordAudit('AUTH_OAUTH_UNLINKED', userId, rawUserId, context, {
+      provider: 'google',
+    });
+    this.logger.log(`Unlinked Google OAuth account for user ${rawUserId}`);
+
+    return {
+      success: true,
+      message: 'Google account unlinked successfully',
+    };
+  }
+
+  private async resolveGoogleProfileFromInput(input: {
+    id_token?: string;
+    code?: string;
+    code_verifier?: string;
+    redirect_uri?: string;
+  }): Promise<VerifiedGoogleProfile> {
+    if (!this.googleOAuth) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Google OAuth service is unavailable',
+      });
+    }
+
+    if (input.id_token) {
+      return this.googleOAuth.verifyIdToken(input.id_token);
+    }
+
+    if (input.code) {
+      const redirectUri = input.redirect_uri ?? 'postmessage';
+      if (!this.googleOAuth.isAllowedRedirectUri(redirectUri)) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Invalid OAuth redirect_uri',
+        });
+      }
+
+      return this.googleOAuth.exchangeCodeForProfile({
+        code: input.code,
+        redirectUri,
+        codeVerifier: input.code_verifier,
+      });
+    }
+
+    throw new AppException({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: ErrorCode.BAD_REQUEST,
+      message: 'Either id_token or authorization code is required',
+    });
+  }
+
+  private async resolveOrCreateGoogleUser(
+    googleProfile: VerifiedGoogleProfile,
+    regOptions: {
+      accountType: 'customer' | 'b2b_buyer' | 'seller';
+      locale: 'en' | 'bn';
+      referralCode?: string;
+      marketingOptIn: boolean;
+    },
+    context: RequestClientContext,
+  ): Promise<{ userId: bigint; isNewUser: boolean }> {
+    const now = new Date();
+
+    let resolvedReferralUserId: bigint | null = null;
+    if (regOptions.referralCode) {
+      const referrer = await this.prisma.user.findUnique({
+        where: { referralCode: regOptions.referralCode },
+        select: { id: true },
+      });
+      if (!referrer) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Invalid referral code',
+        });
+      }
+      resolvedReferralUserId = referrer.id;
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const existingIdentity = await tx.userIdentity.findUnique({
+        where: {
+          provider_providerUserId: {
+            provider: 'google',
+            providerUserId: googleProfile.providerUserId,
+          },
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              isActive: true,
+              lockedUntil: true,
+              avatarUrl: true,
+            },
+          },
+        },
+      });
+
+      if (existingIdentity) {
+        this.assertAccountAvailableForLogin(existingIdentity.user, now, context);
+
+        await tx.userIdentity.update({
+          where: { id: existingIdentity.id },
+          data: {
+            providerEmail: googleProfile.email,
+            emailVerified: googleProfile.emailVerified,
+            displayName: googleProfile.fullName,
+            avatarUrl: googleProfile.avatarUrl,
+            lastLoginAt: now,
+          },
+        });
+
+        if (!existingIdentity.user.avatarUrl && googleProfile.avatarUrl) {
+          await tx.user.update({
+            where: { id: existingIdentity.user.id },
+            data: { avatarUrl: googleProfile.avatarUrl },
+          });
+        }
+
+        return { userId: existingIdentity.user.id, isNewUser: false };
+      }
+
+      const existingEmailUser = await tx.user.findUnique({
+        where: { email: googleProfile.email },
+        select: {
+          id: true,
+          isActive: true,
+          lockedUntil: true,
+          emailVerifiedAt: true,
+          avatarUrl: true,
+        },
+      });
+
+      if (existingEmailUser) {
+        this.assertAccountAvailableForLogin(existingEmailUser, now, context);
+
+        if (!existingEmailUser.emailVerifiedAt) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            code: ErrorCode.CONFLICT,
+            message:
+              'An unverified account exists with this email. Verify your email first or sign in before linking Google.',
+          });
+        }
+
+        const conflictingGoogleLink = await tx.userIdentity.findUnique({
+          where: {
+            userId_provider: {
+              userId: existingEmailUser.id,
+              provider: 'google',
+            },
+          },
+          select: { id: true },
+        });
+
+        if (conflictingGoogleLink) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            code: ErrorCode.CONFLICT,
+            message: 'Another Google account is already linked to this user',
+          });
+        }
+
+        await tx.userIdentity.create({
+          data: {
+            userId: existingEmailUser.id,
+            provider: 'google',
+            providerUserId: googleProfile.providerUserId,
+            providerEmail: googleProfile.email,
+            emailVerified: googleProfile.emailVerified,
+            displayName: googleProfile.fullName,
+            avatarUrl: googleProfile.avatarUrl,
+            lastLoginAt: now,
+          },
+        });
+
+        if (!existingEmailUser.avatarUrl && googleProfile.avatarUrl) {
+          await tx.user.update({
+            where: { id: existingEmailUser.id },
+            data: { avatarUrl: googleProfile.avatarUrl },
+          });
+        }
+
+        return { userId: existingEmailUser.id, isNewUser: false };
+      }
+
+      const createdUser = await this.createUserWithRoleTx(tx, {
+        email: googleProfile.email,
+        phone: null,
+        emailVerifiedAt: now,
+        passwordHash: null,
+        fullName: googleProfile.fullName,
+        avatarUrl: googleProfile.avatarUrl,
+        locale: regOptions.locale,
+        accountType: regOptions.accountType,
+        referredByUserId: resolvedReferralUserId,
+        marketingOptIn: regOptions.marketingOptIn,
+        now,
+      });
+
+      await tx.userIdentity.create({
+        data: {
+          userId: createdUser.id,
+          provider: 'google',
+          providerUserId: googleProfile.providerUserId,
+          providerEmail: googleProfile.email,
+          emailVerified: googleProfile.emailVerified,
+          displayName: googleProfile.fullName,
+          avatarUrl: googleProfile.avatarUrl,
+          lastLoginAt: now,
+        },
+      });
+
+      return { userId: createdUser.id, isNewUser: true };
+    });
+  }
+
+  private assertAccountAvailableForLogin(
+    user: { id: bigint; isActive: boolean; lockedUntil: Date | null },
+    now: Date,
+    context: RequestClientContext,
+  ): void {
+    void context;
+    if (!user.isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: ErrorCode.FORBIDDEN,
+        message: 'Account is disabled',
+      });
+    }
+    if (user.lockedUntil && user.lockedUntil > now) {
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: 'Account temporarily locked due to too many failed login attempts',
+      });
+    }
+  }
+
+  private async completeGoogleUserSignIn(
+    userId: bigint,
+    isNewUser: boolean,
+    accountType: 'customer' | 'b2b_buyer' | 'seller',
+    context: RequestClientContext,
+  ): Promise<AuthResponseDto> {
+    const authUser = await this.usersService.findAuthUserById(userId);
+    const now = new Date();
+
+    if (!authUser) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'User account is unavailable',
+      });
+    }
+
+    if (!authUser.isActive) {
+      await this.recordAudit('AUTH_LOGIN_FAILED', authUser.id, authUser.profile.id, context, {
+        reason: 'ACCOUNT_DISABLED',
+        provider: 'google',
+      });
+      throw new AppException({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: ErrorCode.FORBIDDEN,
+        message: 'Account is disabled',
+      });
+    }
+
+    if (authUser.lockedUntil && authUser.lockedUntil > now) {
+      await this.recordAudit('AUTH_LOGIN_FAILED', authUser.id, authUser.profile.id, context, {
+        reason: 'ACCOUNT_LOCKED',
+        provider: 'google',
+      });
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: 'Account temporarily locked due to too many failed login attempts',
+      });
+    }
+
+    if (authUser.mfaEnabled && this.mfaService) {
+      const mfaToken = await this.mfaService.createMfaChallengeToken(authUser.profile.id);
+      await this.recordAudit(
+        'AUTH_MFA_CHALLENGE_ISSUED',
+        authUser.id,
+        authUser.profile.id,
+        context,
+        {
+          provider: 'google',
+        },
+      );
+      return {
+        user: null,
+        tokens: null,
+        mfa_required: true,
+        mfa_token: mfaToken,
+      };
+    }
+
+    const issued = await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: authUser.id },
+        data: { lastLoginAt: now, failedLoginAttempts: 0, lockedUntil: null },
+      });
+
+      return this.issueSessionTokensTx(tx, authUser.profile, randomUUID(), context);
+    });
+
+    await this.cacheActiveSessionAndUser(
+      issued.sessionId.toString(),
+      authUser.profile,
+      issued.expiresAt,
+    );
+
+    if (isNewUser) {
+      await this.recordAudit('AUTH_REGISTER', authUser.id, authUser.profile.id, context, {
+        account_type: accountType,
+        verification_method: 'google_oauth',
+      });
+      this.logger.log(`Registered user ${authUser.profile.id} via Google OAuth (${accountType})`);
+    } else {
+      await this.recordAudit('AUTH_OAUTH_LOGIN', authUser.id, authUser.profile.id, context, {
+        provider: 'google',
+      });
+      this.logger.log(`User ${authUser.profile.id} logged in via Google OAuth`);
+    }
+
+    return {
+      user: authUser.profile,
+      tokens: issued.tokens,
+    };
+  }
+
+  private oauthStateKey(state: string): string {
+    return `auth:oauth:state:${state}`;
+  }
+
+  private oauthExchangeKey(code: string): string {
+    return `auth:oauth:exchange:${code}`;
+  }
+
   async changePassword(
     rawUserId: string,
     currentSessionId: string,
@@ -1341,6 +2163,14 @@ export class AuthService {
     }
 
     if (user.passwordHash) {
+      if (!input.current_password) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Current password is required',
+        });
+      }
+
       const valid = await argon2.verify(user.passwordHash, input.current_password);
       if (!valid) {
         throw new AppException({
@@ -1409,6 +2239,233 @@ export class AuthService {
       success: true,
       message: 'Password changed successfully',
     };
+  }
+
+  async requestEmailChange(
+    rawUserId: string,
+    input: RequestEmailChangeInput,
+  ): Promise<OtpDispatchResponseDto> {
+    if (!this.redis?.isAvailable() || !this.emailService) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Email change verification service is unavailable',
+      });
+    }
+
+    const userId = this.usersService.parseUserId(rawUserId);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, passwordHash: true, isActive: true },
+    });
+
+    if (!user || !user.isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'User account is unavailable',
+      });
+    }
+
+    if (user.passwordHash) {
+      if (!input.current_password) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Current password is required to change email',
+        });
+      }
+      const passwordOk = await argon2.verify(user.passwordHash, input.current_password);
+      if (!passwordOk) {
+        throw new AppException({
+          statusCode: HttpStatus.UNAUTHORIZED,
+          code: ErrorCode.UNAUTHORIZED,
+          message: 'Current password is incorrect',
+        });
+      }
+    }
+
+    const newEmail = input.new_email.trim().toLowerCase();
+    if (user.email === newEmail) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'New email must differ from current email',
+      });
+    }
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email: newEmail },
+      select: { id: true },
+    });
+    if (existing && existing.id !== userId) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+        message: 'An account with this email already exists',
+      });
+    }
+
+    const key = `auth:email_change:${rawUserId}`;
+    const existingPending = await this.redis.getJson<{
+      cooldownUntilMs: number;
+    }>(key);
+    const nowMs = Date.now();
+    if (existingPending && existingPending.cooldownUntilMs > nowMs) {
+      const retryAfter = Math.max(1, Math.ceil((existingPending.cooldownUntilMs - nowMs) / 1000));
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: `Please wait ${retryAfter}s before requesting another verification code`,
+      });
+    }
+
+    const code = randomInt(100_000, 1_000_000).toString();
+    const ttlSeconds = this.config.otpTtlSeconds;
+    const cooldownSeconds = this.config.otpCooldownSeconds;
+    const maxAttempts = this.config.otpMaxAttempts;
+
+    await this.redis.setJson(
+      key,
+      {
+        userId: rawUserId,
+        newEmail,
+        codeHash: hashScopedOtp(this.config.otpHmacSecret, 'email', 'email_change', newEmail, code),
+        attempts: 0,
+        maxAttempts,
+        cooldownUntilMs: nowMs + cooldownSeconds * 1000,
+        expiresAtMs: nowMs + ttlSeconds * 1000,
+      },
+      ttlSeconds,
+    );
+
+    try {
+      await this.emailService.sendOtpEmail(
+        newEmail,
+        code,
+        'email change confirmation',
+        Math.max(1, Math.ceil(ttlSeconds / 60)),
+      );
+    } catch (error) {
+      await this.redis.del(key);
+      throw error;
+    }
+
+    this.logger.log(`Dispatched email change OTP for user ${rawUserId}`);
+    return {
+      success: true,
+      message: 'Verification code sent to your new email address',
+      expires_in_seconds: ttlSeconds,
+    };
+  }
+
+  async confirmEmailChange(
+    rawUserId: string,
+    input: ConfirmEmailChangeInput,
+    context: RequestClientContext,
+  ): Promise<UserProfileDto> {
+    if (!this.redis?.isAvailable()) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Email change verification service is unavailable',
+      });
+    }
+
+    const key = `auth:email_change:${rawUserId}`;
+    const pending = await this.redis.getJson<{
+      userId: string;
+      newEmail: string;
+      codeHash: string;
+      attempts: number;
+      maxAttempts: number;
+      cooldownUntilMs: number;
+      expiresAtMs: number;
+    }>(key);
+
+    const nowMs = Date.now();
+    if (!pending || pending.userId !== rawUserId || pending.expiresAtMs <= nowMs) {
+      if (pending) {
+        await this.redis.del(key);
+      }
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Verification code is invalid or expired',
+      });
+    }
+
+    if (pending.attempts >= pending.maxAttempts) {
+      await this.redis.del(key);
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: 'Maximum verification attempts exceeded. Please request a new code.',
+      });
+    }
+
+    const submittedHash = hashScopedOtp(
+      this.config.otpHmacSecret,
+      'email',
+      'email_change',
+      pending.newEmail,
+      input.code.trim(),
+    );
+
+    if (!constantTimeEqualsHex(submittedHash, pending.codeHash)) {
+      const nextAttempts = pending.attempts + 1;
+      if (nextAttempts >= pending.maxAttempts) {
+        await this.redis.del(key);
+        throw new AppException({
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          code: ErrorCode.TOO_MANY_REQUESTS,
+          message: 'Maximum verification attempts exceeded. Please request a new code.',
+        });
+      }
+
+      const remainingTtl = Math.max(1, Math.ceil((pending.expiresAtMs - nowMs) / 1000));
+      await this.redis.setJson(key, { ...pending, attempts: nextAttempts }, remainingTtl);
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Verification code is invalid or expired',
+      });
+    }
+
+    const userId = this.usersService.parseUserId(rawUserId);
+    const updatedProfile = await this.prisma.$transaction(async (tx) => {
+      const conflict = await tx.user.findUnique({
+        where: { email: pending.newEmail },
+        select: { id: true },
+      });
+      if (conflict && conflict.id !== userId) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'An account with this email already exists',
+        });
+      }
+
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
+        data: {
+          email: pending.newEmail,
+          emailVerifiedAt: new Date(),
+        },
+        include: userWithAccessInclude,
+      });
+
+      return this.usersService.toProfileDto(updatedUser);
+    });
+
+    await this.redis.del(key);
+    await this.authCache?.invalidateUser(rawUserId);
+    await this.recordAudit('AUTH_EMAIL_CHANGED', userId, rawUserId, context, {
+      new_email: pending.newEmail,
+    });
+
+    this.logger.log(`Changed verified email for user ${rawUserId}`);
+    return updatedProfile;
   }
 
   private async completeOtpRegistration(
@@ -1717,6 +2774,7 @@ export class AuthService {
       phoneVerifiedAt?: Date | null;
       passwordHash: string | null;
       fullName: string;
+      avatarUrl?: string | null;
       locale: string;
       accountType?: 'customer' | 'b2b_buyer' | 'seller';
       platformRoleId?: bigint;
@@ -1731,6 +2789,42 @@ export class AuthService {
     sessionId: bigint;
     expiresAt: Date;
   }> {
+    const createdUser = await this.createUserWithRoleTx(tx, params);
+
+    const userWithAccess = await tx.user.findUniqueOrThrow({
+      where: { id: createdUser.id },
+      include: userWithAccessInclude,
+    });
+
+    const profile = this.usersService.toProfileDto(userWithAccess);
+    const issued = await this.issueSessionTokensTx(tx, profile, randomUUID(), params.context);
+
+    return {
+      user: profile,
+      tokens: issued.tokens,
+      sessionId: issued.sessionId,
+      expiresAt: issued.expiresAt,
+    };
+  }
+
+  private async createUserWithRoleTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      email: string | null;
+      phone: string | null;
+      emailVerifiedAt?: Date | null;
+      phoneVerifiedAt?: Date | null;
+      passwordHash: string | null;
+      fullName: string;
+      avatarUrl?: string | null;
+      locale: string;
+      accountType?: 'customer' | 'b2b_buyer' | 'seller';
+      platformRoleId?: bigint;
+      referredByUserId?: bigint | null;
+      marketingOptIn?: boolean;
+      now?: Date;
+    },
+  ): Promise<{ id: bigint }> {
     const now = params.now ?? new Date();
 
     const createdUser = await tx.user.create({
@@ -1741,6 +2835,7 @@ export class AuthService {
         phoneVerifiedAt: params.phoneVerifiedAt ?? null,
         passwordHash: params.passwordHash,
         fullName: params.fullName,
+        ...(params.avatarUrl !== undefined ? { avatarUrl: params.avatarUrl } : {}),
         locale: params.locale,
         referralCode: this.generateReferralCode(),
         referredByUserId: params.referredByUserId ?? null,
@@ -1788,20 +2883,7 @@ export class AuthService {
       });
     }
 
-    const userWithAccess = await tx.user.findUniqueOrThrow({
-      where: { id: createdUser.id },
-      include: userWithAccessInclude,
-    });
-
-    const profile = this.usersService.toProfileDto(userWithAccess);
-    const issued = await this.issueSessionTokensTx(tx, profile, randomUUID(), params.context);
-
-    return {
-      user: profile,
-      tokens: issued.tokens,
-      sessionId: issued.sessionId,
-      expiresAt: issued.expiresAt,
-    };
+    return { id: createdUser.id };
   }
 
   async cacheActiveSessionAndUser(

@@ -141,6 +141,51 @@ export const envSchema = z
     AUTH_MAX_FAILED_LOGIN_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
     AUTH_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
     RATE_LIMIT_ENABLED: booleanStringSchema.default(true),
+    TRUST_PROXY: booleanStringSchema.default(false),
+
+    GOOGLE_CLIENT_ID: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    GOOGLE_CLIENT_SECRET: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    GOOGLE_CALLBACK_URL: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    GOOGLE_OAUTH_ALLOWED_CLIENT_IDS: z
+      .string()
+      .optional()
+      .transform((val) =>
+        val
+          ? val
+              .split(',')
+              .map((id) => id.trim())
+              .filter(Boolean)
+          : [],
+      ),
+    GOOGLE_OAUTH_FRONTEND_CALLBACK_PATH: z
+      .string()
+      .trim()
+      .min(1)
+      .default('/auth/oauth/callback')
+      .transform((val) => (val.startsWith('/') ? val : `/${val}`)),
+    GOOGLE_OAUTH_ALLOWED_REDIRECT_URIS: z
+      .string()
+      .optional()
+      .transform((val) =>
+        val
+          ? val
+              .split(',')
+              .map((uri) => uri.trim())
+              .filter(Boolean)
+          : [],
+      ),
 
     LOCAL_STORAGE_PATH: z.string().trim().min(1).default('./storage/private'),
     DOCUMENT_MAX_FILE_BYTES: z.coerce
@@ -201,6 +246,28 @@ export const envSchema = z
         path: ['SMS_WEBHOOK_URL'],
         message: 'SMS_WEBHOOK_URL is required when SMS_PROVIDER is "webhook"',
       });
+    }
+
+    if (env.GOOGLE_CALLBACK_URL) {
+      const callbackCheck = z.url().safeParse(env.GOOGLE_CALLBACK_URL);
+      if (!callbackCheck.success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GOOGLE_CALLBACK_URL'],
+          message:
+            'GOOGLE_CALLBACK_URL must be a valid URL (e.g. http://localhost:5000/api/v1/auth/oauth/google/callback)',
+        });
+      }
+    }
+
+    for (const redirectUri of env.GOOGLE_OAUTH_ALLOWED_REDIRECT_URIS) {
+      if (!z.url().safeParse(redirectUri).success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GOOGLE_OAUTH_ALLOWED_REDIRECT_URIS'],
+          message: `Invalid redirect URI in GOOGLE_OAUTH_ALLOWED_REDIRECT_URIS: "${redirectUri}"`,
+        });
+      }
     }
   })
   .transform((env) => ({

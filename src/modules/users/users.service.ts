@@ -414,4 +414,105 @@ export class UsersService {
     this.logger.log(`Updated status for user ${rawUserId} -> is_active=${isActive}`);
     return this.toProfileDto(updatedUser);
   }
+
+  async unlockUser(rawUserId: string, rawActorId: string): Promise<UserProfileDto> {
+    const userId = this.parseUserId(rawUserId);
+    const actorId = this.parseUserId(rawActorId);
+
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'User not found',
+      });
+    }
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
+      include: userWithAccessInclude,
+    });
+
+    await this.authCache?.invalidateUser(rawUserId);
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'USER_UNLOCKED',
+      entityType: 'user',
+      entityId: rawUserId,
+    });
+
+    this.logger.log(`Unlocked user ${rawUserId} by admin ${rawActorId}`);
+    return this.toProfileDto(updatedUser);
+  }
+
+  async resetUserMfa(rawUserId: string, rawActorId: string): Promise<UserProfileDto> {
+    const userId = this.parseUserId(rawUserId);
+    const actorId = this.parseUserId(rawActorId);
+
+    const { updatedUser, revokedSessionIds } = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true },
+      });
+
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'User not found',
+        });
+      }
+
+      await tx.mfaBackupCode.deleteMany({ where: { userId } });
+
+      const activeSessions = await tx.userSession.findMany({
+        where: { userId, revokedAt: null },
+        select: { id: true },
+      });
+      const sessionIds = activeSessions.map((s) => s.id);
+
+      if (sessionIds.length > 0) {
+        await tx.userSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: 'ADMIN_MFA_RESET',
+          },
+        });
+      }
+
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: {
+          mfaEnabled: false,
+          mfaSecret: null,
+        },
+        include: userWithAccessInclude,
+      });
+
+      return { updatedUser: user, revokedSessionIds: sessionIds };
+    });
+
+    await this.authCache?.invalidateUser(rawUserId);
+    if (revokedSessionIds.length > 0) {
+      await this.authCache?.markSessionsRevoked(revokedSessionIds);
+    }
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'USER_MFA_RESET',
+      entityType: 'user',
+      entityId: rawUserId,
+    });
+
+    this.logger.log(`Reset MFA for user ${rawUserId} by admin ${rawActorId}`);
+    return this.toProfileDto(updatedUser);
+  }
 }
