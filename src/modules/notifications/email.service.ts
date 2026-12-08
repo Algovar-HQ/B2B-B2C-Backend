@@ -17,11 +17,14 @@ export class EmailService {
   private transporter: Transporter | null = null;
 
   constructor(private readonly config: AppConfigService) {
-    if (this.config.smtpUser && this.config.smtpPass) {
+    if (this.getProvider() === 'smtp' && this.config.smtpUser && this.config.smtpPass) {
       this.transporter = nodemailer.createTransport({
         host: this.config.smtpHost,
         port: this.config.smtpPort,
         secure: this.config.smtpSecure,
+        connectionTimeout: 8_000,
+        greetingTimeout: 8_000,
+        socketTimeout: 12_000,
         auth: {
           user: this.config.smtpUser,
           pass: this.config.smtpPass,
@@ -30,11 +33,63 @@ export class EmailService {
     }
   }
 
+  private getProvider(): 'smtp' | 'brevo' | 'resend' {
+    return this.config.emailProvider ?? 'smtp';
+  }
+
+  private getFromAddress(): string {
+    return this.config.emailFrom ?? this.config.smtpFrom ?? 'no-reply@b2b-b2c.local';
+  }
+
+  private parseSender(fromValue: string): { name: string; email: string } {
+    const bracketMatch = fromValue.match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>\s*$/);
+    if (bracketMatch) {
+      return {
+        name: bracketMatch[1].trim() || this.config.emailFromName || this.config.appName,
+        email: bracketMatch[2].trim(),
+      };
+    }
+
+    const emailMatch = fromValue.match(/([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)/);
+    if (emailMatch) {
+      const email = emailMatch[1].trim();
+      const namePart = fromValue.replace(emailMatch[0], '').replace(/["<>]/g, '').trim();
+      return {
+        name: namePart || this.config.emailFromName || this.config.appName,
+        email,
+      };
+    }
+
+    return {
+      name: this.config.emailFromName ?? this.config.appName,
+      email: fromValue.trim(),
+    };
+  }
+
   isConfigured(): boolean {
+    const provider = this.getProvider();
+    if (provider === 'resend') {
+      return Boolean(this.config.resendApiKey);
+    }
+    if (provider === 'brevo') {
+      return Boolean(this.config.brevoApiKey);
+    }
     return this.transporter !== null;
   }
 
   async sendMail(options: SendMailOptions): Promise<void> {
+    const provider = this.getProvider();
+
+    if (provider === 'resend') {
+      await this.sendViaResend(options);
+      return;
+    }
+
+    if (provider === 'brevo') {
+      await this.sendViaBrevo(options);
+      return;
+    }
+
     if (!this.transporter) {
       if (this.config.isProduction) {
         throw new AppException({
@@ -51,14 +106,99 @@ export class EmailService {
     }
 
     await this.transporter.sendMail({
-      from: this.config.smtpFrom,
+      from: this.getFromAddress(),
       to: options.to,
       subject: options.subject,
       text: options.text,
       html: options.html,
     });
 
-    this.logger.log(`Sent email "${options.subject}" via Google SMTP`);
+    this.logger.log(`Sent email "${options.subject}" via SMTP`);
+  }
+
+  private async sendViaResend(options: SendMailOptions): Promise<void> {
+    const apiKey = this.config.resendApiKey;
+    if (!apiKey) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Resend email delivery service is not configured',
+      });
+    }
+
+    const fromRaw = this.getFromAddress();
+    const { name, email } = this.parseSender(fromRaw);
+    const fromHeader = fromRaw.includes('<') ? fromRaw : `${name} <${email}>`;
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromHeader,
+        to: [options.to],
+        subject: options.subject,
+        text: options.text,
+        html: options.html,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => response.statusText);
+      this.logger.error(`Resend API error (${response.status}): ${errorText}`);
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Failed to send verification email via Resend',
+      });
+    }
+
+    this.logger.log(`Sent email "${options.subject}" via Resend HTTPS API`);
+  }
+
+  private async sendViaBrevo(options: SendMailOptions): Promise<void> {
+    const apiKey = this.config.brevoApiKey;
+    if (!apiKey) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Brevo email delivery service is not configured',
+      });
+    }
+
+    const sender = this.parseSender(this.getFromAddress());
+
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        'api-key': apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: options.to }],
+        subject: options.subject,
+        textContent: options.text,
+        htmlContent: options.html,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => response.statusText);
+      this.logger.error(`Brevo API error (${response.status}): ${errorText}`);
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Failed to send verification email via Brevo',
+      });
+    }
+
+    this.logger.log(`Sent email "${options.subject}" via Brevo HTTPS API`);
   }
 
   async sendOtpEmail(

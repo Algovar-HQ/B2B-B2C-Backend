@@ -110,6 +110,26 @@ export class AppConfigService {
     return this.configService.get('COOKIE_PATH', { infer: true });
   }
 
+  get emailProvider(): EnvConfig['EMAIL_PROVIDER'] {
+    return this.configService.get('EMAIL_PROVIDER', { infer: true });
+  }
+
+  get emailFrom(): string {
+    return this.configService.get('EMAIL_FROM', { infer: true });
+  }
+
+  get emailFromName(): string {
+    return this.configService.get('EMAIL_FROM_NAME', { infer: true });
+  }
+
+  get resendApiKey(): string | undefined {
+    return this.configService.get('RESEND_API_KEY', { infer: true });
+  }
+
+  get brevoApiKey(): string | undefined {
+    return this.configService.get('BREVO_API_KEY', { infer: true });
+  }
+
   get smtpHost(): string {
     return this.configService.get('SMTP_HOST', { infer: true });
   }

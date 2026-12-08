@@ -96,6 +96,29 @@ export const envSchema = z
       .transform((val) => (val && val.length > 0 ? val : undefined)),
     COOKIE_PATH: z.string().trim().min(1).optional(),
 
+    // Email delivery provider (smtp for VPS/local, brevo or resend HTTPS API for Render)
+    EMAIL_PROVIDER: z.enum(['smtp', 'brevo', 'resend']).default('smtp'),
+    EMAIL_FROM: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    EMAIL_FROM_NAME: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    RESEND_API_KEY: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    BREVO_API_KEY: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+
     SMTP_HOST: z.string().trim().min(1).default('smtp.gmail.com'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
     SMTP_SECURE: booleanStringSchema.optional(),
@@ -240,6 +263,31 @@ export const envSchema = z
       }
     }
 
+    if (env.EMAIL_PROVIDER === 'resend' && !env.RESEND_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RESEND_API_KEY'],
+        message: 'RESEND_API_KEY is required when EMAIL_PROVIDER is "resend"',
+      });
+    }
+
+    if (env.EMAIL_PROVIDER === 'brevo' && !env.BREVO_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BREVO_API_KEY'],
+        message: 'BREVO_API_KEY is required when EMAIL_PROVIDER is "brevo"',
+      });
+    }
+
+    if (env.EMAIL_PROVIDER === 'brevo' && !env.EMAIL_FROM && !env.SMTP_FROM && !env.SMTP_USER) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_FROM'],
+        message:
+          'EMAIL_FROM (or SMTP_FROM) with a Brevo-verified sender address is required when EMAIL_PROVIDER is "brevo"',
+      });
+    }
+
     if (env.SMS_PROVIDER === 'webhook' && !env.SMS_WEBHOOK_URL) {
       ctx.addIssue({
         code: 'custom',
@@ -281,6 +329,8 @@ export const envSchema = z
     COOKIE_PATH: env.COOKIE_PATH ?? `/${env.API_PREFIX}/auth`,
     SMTP_SECURE: env.SMTP_SECURE ?? env.SMTP_PORT === 465,
     SMTP_FROM: env.SMTP_FROM ?? env.SMTP_USER ?? 'no-reply@b2b-b2c.local',
+    EMAIL_FROM: env.EMAIL_FROM ?? env.SMTP_FROM ?? env.SMTP_USER ?? 'no-reply@b2b-b2c.local',
+    EMAIL_FROM_NAME: env.EMAIL_FROM_NAME ?? env.APP_NAME,
     OTP_HMAC_SECRET: env.OTP_HMAC_SECRET ?? env.JWT_ACCESS_SECRET,
     MFA_ENCRYPTION_KEY: env.MFA_ENCRYPTION_KEY ?? `${env.JWT_ACCESS_SECRET}:mfa`,
   }));
