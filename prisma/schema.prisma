@@ -95,6 +95,7 @@ model User {
   referredBy     User?           @relation("UserReferrals", fields: [referredByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   referrals      User[]          @relation("UserReferrals")
   sessions       UserSession[]
+  identities     UserIdentity[]
   otpChallenges  OtpChallenge[]
   mfaBackupCodes MfaBackupCode[]
   auditLogs              AuditLog[]
@@ -115,6 +116,28 @@ model User {
   uploadedDocuments            Document[]           @relation("DocumentUploader")
 
   @@map("users")
+}
+
+model UserIdentity {
+  id             BigInt    @id @default(autoincrement())
+  userId         BigInt    @map("user_id")
+  provider       String
+  providerUserId String    @map("provider_user_id")
+  providerEmail  String?   @map("provider_email")
+  emailVerified  Boolean   @default(false) @map("email_verified")
+  displayName    String?   @map("display_name")
+  avatarUrl      String?   @map("avatar_url")
+  lastLoginAt    DateTime? @map("last_login_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@unique([userId, provider])
+  @@index([userId])
+  @@index([providerEmail])
+  @@map("user_identities")
 }
 
 model OtpChallenge {

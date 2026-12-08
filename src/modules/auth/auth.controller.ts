@@ -7,10 +7,18 @@ import {
   HttpStatus,
   Param,
   Post,
+  Query,
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { type Request, type Response } from 'express';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -92,6 +100,23 @@ import {
   type VerifyCodeConfirmInput,
   verifyCodeConfirmSchema,
 } from './dto/otp-password.dto';
+import {
+  type GoogleOAuthCallbackQuery,
+  googleOAuthCallbackQuerySchema,
+  GoogleOAuthLinkDto,
+  type GoogleOAuthLinkInput,
+  googleOAuthLinkSchema,
+  GoogleOAuthLoginDto,
+  type GoogleOAuthLoginInput,
+  googleOAuthLoginSchema,
+  type GoogleOAuthStartQuery,
+  googleOAuthStartQuerySchema,
+  OAuthAuthorizeUrlResponseDto,
+  OAuthExchangeDto,
+  type OAuthExchangeInput,
+  oauthExchangeSchema,
+  OAuthProvidersResponseDto,
+} from './dto/oauth.dto';
 import { MfaService } from './mfa.service';
 
 @ApiTags('Auth')
@@ -452,6 +477,170 @@ export class AuthController {
       this.setRefreshCookie(res, result.tokens.refresh_token);
     }
     return result;
+  }
+
+  @Public()
+  @Get('oauth/google')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:google:start' })
+  @ApiOperation({
+    summary:
+      'Initiate Google OAuth 2.0 + PKCE login/registration (redirects to Google by default or returns JSON URL)',
+  })
+  @ApiQuery({ name: 'account_type', required: false, enum: ['customer', 'b2b_buyer', 'seller'] })
+  @ApiQuery({ name: 'locale', required: false, enum: ['en', 'bn'] })
+  @ApiQuery({ name: 'referral_code', required: false, type: String })
+  @ApiQuery({ name: 'marketing_opt_in', required: false, type: Boolean })
+  @ApiQuery({ name: 'response_mode', required: false, enum: ['redirect', 'json'] })
+  @ApiResponse({ status: 200, type: OAuthAuthorizeUrlResponseDto })
+  @ApiResponse({ status: 302, description: 'Redirect to Google OAuth consent screen' })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  async startGoogleOAuth(
+    @Query(new ZodValidationPipe(googleOAuthStartQuerySchema)) query: GoogleOAuthStartQuery,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<OAuthAuthorizeUrlResponseDto | undefined> {
+    const result = await this.authService.startGoogleOAuth(query);
+    if (query.response_mode === 'json') {
+      return result;
+    }
+    res.redirect(result.authorization_url);
+    return undefined;
+  }
+
+  @Public()
+  @Get('oauth/google/callback')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:google:callback' })
+  @ApiOperation({
+    summary:
+      'Handle Google OAuth 2.0 callback (redirects browser with one-time exchange code or returns AuthResponseDto in JSON mode)',
+  })
+  @ApiQuery({ name: 'code', required: false, type: String })
+  @ApiQuery({ name: 'state', required: false, type: String })
+  @ApiQuery({ name: 'error', required: false, type: String })
+  @ApiQuery({ name: 'error_description', required: false, type: String })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 302, description: 'Redirect to frontend callback with one-time code' })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  async googleOAuthCallback(
+    @Query(new ZodValidationPipe(googleOAuthCallbackQuerySchema)) query: GoogleOAuthCallbackQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthResponseDto | undefined> {
+    const outcome = await this.authService.handleGoogleOAuthCallback(
+      query,
+      this.extractContext(req),
+    );
+    if (outcome.responseMode === 'redirect') {
+      res.redirect(outcome.redirectUrl);
+      return undefined;
+    }
+    if (outcome.authResponse.tokens) {
+      this.setRefreshCookie(res, outcome.authResponse.tokens.refresh_token);
+    }
+    return outcome.authResponse;
+  }
+
+  @Public()
+  @Post('oauth/exchange')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:exchange' })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Exchange the one-time opaque OAuth redirect code for JWT tokens and HttpOnly refresh cookie',
+  })
+  @ApiBody({ type: OAuthExchangeDto })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  async exchangeOAuthCode(
+    @Body(new ZodValidationPipe(oauthExchangeSchema)) body: OAuthExchangeInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthResponseDto> {
+    const result = await this.authService.exchangeOAuthCode(body.code, this.extractContext(req));
+    if (result.tokens) {
+      this.setRefreshCookie(res, result.tokens.refresh_token);
+    }
+    return result;
+  }
+
+  @Public()
+  @Post('oauth/google')
+  @RateLimit({ limit: 20, windowSeconds: 60, keyPrefix: 'auth:oauth:google:login' })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Authenticate or register directly with a Google OIDC id_token or authorization code (SPA/Mobile)',
+  })
+  @ApiBody({ type: GoogleOAuthLoginDto })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  async loginWithGoogle(
+    @Body(new ZodValidationPipe(googleOAuthLoginSchema)) body: GoogleOAuthLoginInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthResponseDto> {
+    const result = await this.authService.loginWithGoogle(body, this.extractContext(req));
+    if (result.tokens) {
+      this.setRefreshCookie(res, result.tokens.refresh_token);
+    }
+    return result;
+  }
+
+  @Get('oauth/providers')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'List linked OAuth providers and password status for the current user' })
+  @ApiResponse({ status: 200, type: OAuthProvidersResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  listOAuthProviders(@CurrentUser() user: AuthenticatedUser): Promise<OAuthProvidersResponseDto> {
+    return this.authService.listOAuthProviders(user.id);
+  }
+
+  @Post('oauth/google/link')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:oauth:google:link' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Link a Google account (via id_token or authorization code) to the authenticated user',
+  })
+  @ApiBody({ type: GoogleOAuthLinkDto })
+  @ApiResponse({ status: 200, type: OAuthProvidersResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
+  linkGoogleAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(googleOAuthLinkSchema)) body: GoogleOAuthLinkInput,
+    @Req() req: Request,
+  ): Promise<OAuthProvidersResponseDto> {
+    return this.authService.linkGoogleAccount(user.id, body, this.extractContext(req));
+  }
+
+  @Delete('oauth/google')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:oauth:google:unlink' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Unlink Google OAuth from the authenticated user account' })
+  @ApiResponse({ status: 200, type: LogoutResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  unlinkGoogleAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<LogoutResponseDto> {
+    return this.authService.unlinkGoogleAccount(user.id, this.extractContext(req));
   }
 
   @Public()

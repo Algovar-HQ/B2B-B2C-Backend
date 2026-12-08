@@ -182,6 +182,32 @@ export class AppConfigService {
     return this.configService.get('TRUST_PROXY', { infer: true });
   }
 
+  get googleClientId(): string | undefined {
+    return this.configService.get('GOOGLE_CLIENT_ID', { infer: true });
+  }
+
+  get googleClientSecret(): string | undefined {
+    return this.configService.get('GOOGLE_CLIENT_SECRET', { infer: true });
+  }
+
+  get googleCallbackUrl(): string | undefined {
+    return this.configService.get('GOOGLE_CALLBACK_URL', { infer: true });
+  }
+
+  get googleAllowedClientIds(): string[] {
+    const primary = this.googleClientId;
+    const extra = this.configService.get('GOOGLE_OAUTH_ALLOWED_CLIENT_IDS', { infer: true });
+    return Array.from(new Set([...(primary ? [primary] : []), ...extra]));
+  }
+
+  get googleFrontendCallbackPath(): string {
+    return this.configService.get('GOOGLE_OAUTH_FRONTEND_CALLBACK_PATH', { infer: true });
+  }
+
+  get googleAllowedRedirectUris(): string[] {
+    return this.configService.get('GOOGLE_OAUTH_ALLOWED_REDIRECT_URIS', { infer: true });
+  }
+
   get localStoragePath(): string {
     return this.configService.get('LOCAL_STORAGE_PATH', { infer: true });
   }
