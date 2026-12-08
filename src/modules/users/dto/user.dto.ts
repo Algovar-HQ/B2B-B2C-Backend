@@ -44,10 +44,29 @@ export class UpdateProfileDto {
   marketing_opt_in?: boolean;
 }
 
+const optionalBooleanQuerySchema = z
+  .union([z.boolean(), z.string()])
+  .optional()
+  .transform((val, ctx) => {
+    if (val === undefined) return undefined;
+    if (typeof val === 'boolean') return val;
+    const normalized = val.trim().toLowerCase();
+    if (normalized === '') return undefined;
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0') return false;
+    ctx.addIssue({
+      code: 'custom',
+      message: `Invalid boolean query value: "${val}"`,
+    });
+    return z.NEVER;
+  });
+
 export const listUsersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   search: z.string().trim().min(1).max(100).optional(),
+  is_active: optionalBooleanQuerySchema,
+  role: z.string().trim().min(1).max(64).optional(),
 });
 
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
@@ -121,6 +140,9 @@ export class UserProfileDto {
   @ApiProperty({ example: false })
   marketing_opt_in!: boolean;
 
+  @ApiPropertyOptional({ example: 'USR-AB12CD34', nullable: true })
+  referral_code!: string | null;
+
   @ApiProperty({ example: true })
   is_active!: boolean;
 
@@ -153,4 +175,17 @@ export class PaginatedUsersResponseDto {
     total: number;
     total_pages: number;
   };
+}
+
+export class DeactivateAccountResponseDto {
+  @ApiProperty({ example: true })
+  success!: true;
+
+  @ApiProperty({ example: 'Account deactivated successfully' })
+  message!: string;
+}
+
+export class AvatarUploadDto {
+  @ApiProperty({ type: 'string', format: 'binary', description: 'JPEG, PNG, or WebP avatar image' })
+  file!: unknown;
 }

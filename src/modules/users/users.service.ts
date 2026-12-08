@@ -1,11 +1,21 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { type Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { type Readable } from 'node:stream';
+import { AppConfigService } from '../../common/config/app-config.service';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthCacheService } from '../../redis/auth-cache.service';
 import { AuditLogService } from '../audit/audit-log.service';
+import { type UploadedDocumentFile } from '../documents/dto/document.dto';
+import { StorageService } from '../documents/storage/storage.interface';
 import {
+  AVATAR_MAX_FILE_BYTES,
+  inspectUploadedImage,
+} from '../documents/utils/file-validation.util';
+import {
+  type DeactivateAccountResponseDto,
   type ListUsersQuery,
   type PaginatedUsersResponseDto,
   type UpdateProfileInput,
@@ -65,6 +75,8 @@ export class UsersService {
     private readonly prisma: PrismaService,
     @Optional() private readonly authCache?: AuthCacheService,
     @Optional() private readonly auditLog?: AuditLogService,
+    @Optional() private readonly storage?: StorageService,
+    @Optional() private readonly config?: AppConfigService,
   ) {}
 
   parseUserId(rawId: string): bigint {
@@ -110,6 +122,7 @@ export class UsersService {
       timezone: user.timezone ?? null,
       mfa_enabled: user.mfaEnabled,
       marketing_opt_in: user.marketingOptIn,
+      referral_code: user.referralCode ?? null,
       is_active: user.isActive,
       roles: Array.from(roleSet),
       permissions: Array.from(permissionSet),
@@ -197,7 +210,7 @@ export class UsersService {
 
     const existing = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, phone: true },
+      select: { id: true, phone: true, avatarUrl: true },
     });
 
     if (!existing) {
@@ -224,6 +237,8 @@ export class UsersService {
       }
     }
 
+    await this.validateProfileReferences(input);
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
@@ -242,24 +257,197 @@ export class UsersService {
       include: userWithAccessInclude,
     });
 
+    if (input.avatar_url !== undefined && existing.avatarUrl !== input.avatar_url) {
+      await this.deleteLocalAvatarIfManaged(existing.avatarUrl);
+    }
+
     await this.authCache?.invalidateUser(rawUserId);
     this.logger.log(`Updated profile for user ${rawUserId}`);
     return this.toProfileDto(updated);
   }
 
+  async uploadAvatar(
+    rawUserId: string,
+    file: UploadedDocumentFile | undefined,
+  ): Promise<UserProfileDto> {
+    if (!this.storage) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Avatar storage service is unavailable',
+      });
+    }
+
+    const userId = this.parseUserId(rawUserId);
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, isActive: true, avatarUrl: true },
+    });
+
+    if (!existing || !existing.isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'User account is unavailable',
+      });
+    }
+
+    const validated = inspectUploadedImage(file, AVATAR_MAX_FILE_BYTES);
+    const fileName = `${randomUUID()}${validated.extension}`;
+    const storageKey = `avatars/users/${rawUserId}/${fileName}`;
+    const apiPrefix = this.config?.apiPrefix ?? 'api/v1';
+    const avatarUrl = `/${apiPrefix}/users/avatars/${rawUserId}/${fileName}`;
+
+    await this.storage.putObject(storageKey, validated.buffer);
+
+    let updated: UserWithAccess;
+    try {
+      updated = await this.prisma.user.update({
+        where: { id: userId },
+        data: { avatarUrl },
+        include: userWithAccessInclude,
+      });
+    } catch (error) {
+      await this.storage.deleteObject(storageKey).catch(() => undefined);
+      throw error;
+    }
+
+    await this.deleteLocalAvatarIfManaged(existing.avatarUrl, storageKey);
+    await this.authCache?.invalidateUser(rawUserId);
+    await this.auditLog?.record({
+      actorUserId: userId,
+      action: 'USER_AVATAR_UPDATED',
+      entityType: 'user',
+      entityId: rawUserId,
+      newValues: { mime_type: validated.mimeType, size_bytes: validated.sizeBytes },
+    });
+
+    this.logger.log(`Uploaded avatar for user ${rawUserId} (${validated.mimeType})`);
+    return this.toProfileDto(updated);
+  }
+
+  async deleteAvatar(rawUserId: string): Promise<UserProfileDto> {
+    const userId = this.parseUserId(rawUserId);
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, isActive: true, avatarUrl: true },
+    });
+
+    if (!existing || !existing.isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'User account is unavailable',
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { avatarUrl: null },
+      include: userWithAccessInclude,
+    });
+
+    await this.deleteLocalAvatarIfManaged(existing.avatarUrl);
+    await this.authCache?.invalidateUser(rawUserId);
+    await this.auditLog?.record({
+      actorUserId: userId,
+      action: 'USER_AVATAR_DELETED',
+      entityType: 'user',
+      entityId: rawUserId,
+    });
+
+    this.logger.log(`Removed avatar for user ${rawUserId}`);
+    return this.toProfileDto(updated);
+  }
+
+  async getAvatarFile(
+    rawUserId: string,
+    fileName: string,
+  ): Promise<{ stream: Readable; mimeType: string }> {
+    if (!this.storage) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Avatar storage service is unavailable',
+      });
+    }
+
+    this.parseUserId(rawUserId);
+    const match = /^[0-9a-f-]{36}\.(jpg|png|webp)$/.exec(fileName);
+    if (!match) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Invalid avatar file name',
+      });
+    }
+
+    const mimeType =
+      match[1] === 'png' ? 'image/png' : match[1] === 'webp' ? 'image/webp' : 'image/jpeg';
+    const stream = await this.storage.getObjectStream(`avatars/users/${rawUserId}/${fileName}`);
+    return { stream, mimeType };
+  }
+
+  private async deleteLocalAvatarIfManaged(
+    avatarUrl: string | null | undefined,
+    keepStorageKey?: string,
+  ): Promise<void> {
+    if (!avatarUrl || !this.storage) {
+      return;
+    }
+
+    const apiPrefix = this.config?.apiPrefix ?? 'api/v1';
+    const expectedPrefix = `/${apiPrefix}/users/avatars/`;
+    if (!avatarUrl.startsWith(expectedPrefix)) {
+      return;
+    }
+
+    const suffix = avatarUrl.slice(expectedPrefix.length);
+    const parts = suffix.split('/');
+    if (
+      parts.length !== 2 ||
+      !/^\d+$/.test(parts[0]) ||
+      !/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(parts[1])
+    ) {
+      return;
+    }
+
+    const storageKey = `avatars/users/${parts[0]}/${parts[1]}`;
+    if (keepStorageKey && storageKey === keepStorageKey) {
+      return;
+    }
+
+    await this.storage.deleteObject(storageKey).catch(() => undefined);
+  }
+
   async listUsers(query: ListUsersQuery): Promise<PaginatedUsersResponseDto> {
-    const { page, limit, search } = query;
+    const { page, limit, search, is_active: isActive, role } = query;
     const skip = (page - 1) * limit;
 
-    const where: Prisma.UserWhereInput = search
-      ? {
-          OR: [
-            { email: { contains: search, mode: 'insensitive' } },
-            { fullName: { contains: search, mode: 'insensitive' } },
-            { phone: { contains: search, mode: 'insensitive' } },
-          ],
-        }
-      : {};
+    const conditions: Prisma.UserWhereInput[] = [];
+    if (search) {
+      conditions.push({
+        OR: [
+          { email: { contains: search, mode: 'insensitive' } },
+          { fullName: { contains: search, mode: 'insensitive' } },
+          { phone: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (isActive !== undefined) {
+      conditions.push({ isActive });
+    }
+    if (role) {
+      conditions.push({
+        OR: [
+          { userRoles: { some: { role: { code: role } } } },
+          { platformStaff: { is: { status: 'active', role: { code: role } } } },
+        ],
+      });
+    }
+
+    const where: Prisma.UserWhereInput =
+      conditions.length === 0 ? {} : conditions.length === 1 ? conditions[0] : { AND: conditions };
 
     const [users, total] = await this.prisma.$transaction([
       this.prisma.user.findMany({
@@ -287,14 +475,18 @@ export class UsersService {
     rawUserId: string,
     roleCodes: string[],
     scope?: 'platform' | 'company' | 'seller' | 'customer',
+    rawActorId?: string,
+    actorRoles: string[] = [],
   ): Promise<UserProfileDto> {
     const userId = this.parseUserId(rawUserId);
+    const actorUserId = rawActorId ? this.parseUserId(rawActorId) : undefined;
     const uniqueCodes = Array.from(new Set(roleCodes));
+    const actorIsSuperAdmin = actorRoles.includes('super_admin');
 
     const updatedUser = await this.prisma.$transaction(async (tx) => {
       const targetUser = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true },
+        include: userWithAccessInclude,
       });
 
       if (!targetUser) {
@@ -302,6 +494,18 @@ export class UsersService {
           statusCode: HttpStatus.NOT_FOUND,
           code: ErrorCode.NOT_FOUND,
           message: 'User not found',
+        });
+      }
+
+      const targetRoles = this.toProfileDto(targetUser).roles;
+      if (
+        !actorIsSuperAdmin &&
+        (uniqueCodes.includes('super_admin') || targetRoles.includes('super_admin'))
+      ) {
+        throw new AppException({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: ErrorCode.FORBIDDEN,
+          message: 'Only super_admin can assign or modify the super_admin role',
         });
       }
 
@@ -346,6 +550,7 @@ export class UsersService {
 
     await this.authCache?.invalidateUser(rawUserId);
     await this.auditLog?.record({
+      actorUserId,
       action: 'USER_ROLES_UPDATED',
       entityType: 'user',
       entityId: rawUserId,
@@ -355,13 +560,27 @@ export class UsersService {
     return this.toProfileDto(updatedUser);
   }
 
-  async updateUserStatus(rawUserId: string, isActive: boolean): Promise<UserProfileDto> {
+  async updateUserStatus(
+    rawUserId: string,
+    isActive: boolean,
+    rawActorId?: string,
+    actorRoles: string[] = [],
+  ): Promise<UserProfileDto> {
     const userId = this.parseUserId(rawUserId);
+    const actorUserId = rawActorId ? this.parseUserId(rawActorId) : undefined;
+
+    if (actorUserId !== undefined && actorUserId === userId && !isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Administrators cannot deactivate their own account via admin status update',
+      });
+    }
 
     const { updatedUser, revokedSessionIds } = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true },
+        include: userWithAccessInclude,
       });
 
       if (!existing) {
@@ -369,6 +588,15 @@ export class UsersService {
           statusCode: HttpStatus.NOT_FOUND,
           code: ErrorCode.NOT_FOUND,
           message: 'User not found',
+        });
+      }
+
+      const targetRoles = this.toProfileDto(existing).roles;
+      if (targetRoles.includes('super_admin') && !actorRoles.includes('super_admin')) {
+        throw new AppException({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: ErrorCode.FORBIDDEN,
+          message: 'Only super_admin can change the status of a super_admin user',
         });
       }
 
@@ -405,6 +633,7 @@ export class UsersService {
       await this.authCache?.markSessionsRevoked(revokedSessionIds);
     }
     await this.auditLog?.record({
+      actorUserId,
       action: 'USER_STATUS_UPDATED',
       entityType: 'user',
       entityId: rawUserId,
@@ -413,6 +642,123 @@ export class UsersService {
 
     this.logger.log(`Updated status for user ${rawUserId} -> is_active=${isActive}`);
     return this.toProfileDto(updatedUser);
+  }
+
+  async deactivateSelf(rawUserId: string): Promise<DeactivateAccountResponseDto> {
+    const userId = this.parseUserId(rawUserId);
+
+    const revokedSessionIds = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { id: userId },
+        include: userWithAccessInclude,
+      });
+
+      if (!existing || !existing.isActive) {
+        throw new AppException({
+          statusCode: HttpStatus.UNAUTHORIZED,
+          code: ErrorCode.UNAUTHORIZED,
+          message: 'User account is unavailable',
+        });
+      }
+
+      const roles = this.toProfileDto(existing).roles;
+      if (roles.includes('super_admin')) {
+        const activeSuperAdmins = await tx.user.count({
+          where: {
+            isActive: true,
+            OR: [
+              { userRoles: { some: { role: { code: 'super_admin' } } } },
+              { platformStaff: { is: { status: 'active', role: { code: 'super_admin' } } } },
+            ],
+          },
+        });
+        if (activeSuperAdmins <= 1) {
+          throw new AppException({
+            statusCode: HttpStatus.BAD_REQUEST,
+            code: ErrorCode.BAD_REQUEST,
+            message: 'Cannot deactivate the last active super_admin account',
+          });
+        }
+      }
+
+      const activeSessions = await tx.userSession.findMany({
+        where: { userId, revokedAt: null },
+        select: { id: true },
+      });
+      const sessionIds = activeSessions.map((s) => s.id);
+
+      if (sessionIds.length > 0) {
+        await tx.userSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: 'SELF_DEACTIVATED',
+          },
+        });
+      }
+
+      await tx.user.update({
+        where: { id: userId },
+        data: { isActive: false },
+      });
+
+      return sessionIds;
+    });
+
+    await this.authCache?.invalidateUser(rawUserId);
+    if (revokedSessionIds.length > 0) {
+      await this.authCache?.markSessionsRevoked(revokedSessionIds);
+    }
+    await this.auditLog?.record({
+      actorUserId: userId,
+      action: 'USER_SELF_DEACTIVATED',
+      entityType: 'user',
+      entityId: rawUserId,
+    });
+
+    this.logger.log(`User ${rawUserId} deactivated their own account`);
+    return {
+      success: true,
+      message: 'Account deactivated successfully',
+    };
+  }
+
+  private async validateProfileReferences(input: UpdateProfileInput): Promise<void> {
+    if (input.locale !== undefined) {
+      const locale = await this.prisma.locale.findUnique({
+        where: { code: input.locale },
+        select: { code: true, isActive: true },
+      });
+      if (!locale || !locale.isActive) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: `Invalid or inactive locale: ${input.locale}`,
+        });
+      }
+    }
+
+    const countryCodesToCheck = Array.from(
+      new Set(
+        [input.country_code, input.phone_country_code].filter(
+          (code): code is string => typeof code === 'string' && code.length > 0,
+        ),
+      ),
+    );
+
+    for (const code of countryCodesToCheck) {
+      const country = await this.prisma.country.findUnique({
+        where: { code },
+        select: { code: true, isActive: true },
+      });
+      if (!country || !country.isActive) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: `Invalid or inactive country code: ${code}`,
+        });
+      }
+    }
   }
 
   async unlockUser(rawUserId: string, rawActorId: string): Promise<UserProfileDto> {
