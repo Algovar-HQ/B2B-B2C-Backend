@@ -178,6 +178,10 @@ export class AppConfigService {
     return this.configService.get('RATE_LIMIT_ENABLED', { infer: true });
   }
 
+  get trustProxy(): boolean {
+    return this.configService.get('TRUST_PROXY', { infer: true });
+  }
+
   get localStoragePath(): string {
     return this.configService.get('LOCAL_STORAGE_PATH', { infer: true });
   }

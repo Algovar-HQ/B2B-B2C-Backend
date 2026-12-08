@@ -174,6 +174,32 @@ export class ChangePasswordDto {
   new_password!: string;
 }
 
+export const requestEmailChangeSchema = z.object({
+  new_email: z.email().trim().toLowerCase(),
+  current_password: z.string().min(1).max(128).optional(),
+});
+
+export type RequestEmailChangeInput = z.infer<typeof requestEmailChangeSchema>;
+
+export class RequestEmailChangeDto {
+  @ApiProperty({ example: 'new.email@company.com' })
+  new_email!: string;
+
+  @ApiPropertyOptional({ example: 'StrongPass123!' })
+  current_password?: string;
+}
+
+export const confirmEmailChangeSchema = z.object({
+  code: otpCodeSchema,
+});
+
+export type ConfirmEmailChangeInput = z.infer<typeof confirmEmailChangeSchema>;
+
+export class ConfirmEmailChangeDto {
+  @ApiProperty({ example: '123456' })
+  code!: string;
+}
+
 export class OtpDispatchResponseDto {
   @ApiProperty({ example: true })
   success!: true;

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { Pool } from 'pg';
 
 async function main(): Promise<void> {
@@ -325,6 +326,77 @@ async function main(): Promise<void> {
     }
 
     console.log('Seeded baseline roles, permissions, and document types successfully.');
+
+    const seedAdminEmail = process.env.SEED_SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+    const seedAdminPassword = process.env.SEED_SUPER_ADMIN_PASSWORD?.trim();
+    const seedAdminName = process.env.SEED_SUPER_ADMIN_FULL_NAME?.trim() || 'Platform Super Admin';
+
+    if (seedAdminEmail || seedAdminPassword) {
+      if (!seedAdminEmail || !seedAdminPassword || seedAdminPassword.length < 12) {
+        throw new Error(
+          'Both SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD (min 12 chars) must be set together',
+        );
+      }
+
+      const superAdminRole = await prisma.role.findUniqueOrThrow({
+        where: { scope_code: { scope: 'platform', code: 'super_admin' } },
+      });
+
+      const passwordHash = await argon2.hash(seedAdminPassword, { type: argon2.argon2id });
+      const now = new Date();
+
+      await prisma.$transaction(async (tx) => {
+        const adminUser = await tx.user.upsert({
+          where: { email: seedAdminEmail },
+          update: {
+            fullName: seedAdminName,
+            passwordHash,
+            emailVerifiedAt: now,
+            isActive: true,
+          },
+          create: {
+            email: seedAdminEmail,
+            passwordHash,
+            fullName: seedAdminName,
+            locale: 'en',
+            emailVerifiedAt: now,
+            termsAcceptedAt: now,
+            isActive: true,
+          },
+        });
+
+        await tx.platformStaff.upsert({
+          where: { userId: adminUser.id },
+          update: {
+            roleId: superAdminRole.id,
+            roleScope: 'platform',
+            status: 'active',
+          },
+          create: {
+            userId: adminUser.id,
+            roleId: superAdminRole.id,
+            roleScope: 'platform',
+            status: 'active',
+          },
+        });
+
+        await tx.userRole.upsert({
+          where: {
+            userId_roleId: {
+              userId: adminUser.id,
+              roleId: superAdminRole.id,
+            },
+          },
+          update: {},
+          create: {
+            userId: adminUser.id,
+            roleId: superAdminRole.id,
+          },
+        });
+      });
+
+      console.log(`Bootstrapped super_admin account for ${seedAdminEmail}.`);
+    }
   } finally {
     await prisma.$disconnect();
     await pool.end();

@@ -80,10 +80,7 @@ export class RateLimitGuard implements CanActivate {
   }
 
   private extractClientIp(req: Request): string {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-      return forwarded.split(',')[0].trim();
-    }
-    return req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    // Express populates req.ip safely from X-Forwarded-For only when "trust proxy" is enabled.
+    return req.ip || req.socket?.remoteAddress || 'unknown';
   }
 }

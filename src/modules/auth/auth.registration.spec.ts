@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { HttpStatus } from '@nestjs/common';
 import { type JwtService } from '@nestjs/jwt';
+import * as argon2 from 'argon2';
 import { type AppConfigService } from '../../common/config/app-config.service';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
@@ -340,5 +341,126 @@ describe('AuthService pending email OTP registration', () => {
       clientContext,
     );
     expect(verifyRes.user!.email).toBe('resend@example.com');
+  });
+
+  it('supports 2-step OTP email change with password verification and cache invalidation', async () => {
+    const passwordHash = await argon2.hash('CurrentPass123!', { type: argon2.argon2id });
+    const sentEmails: Array<{ to: string; code: string }> = [];
+    const redisMap = new Map<string, string>();
+    const now = new Date();
+
+    const txMock = {
+      user: {
+        findUnique: jest.fn<() => Promise<{ id: bigint } | null>>(() => Promise.resolve(null)),
+        update: jest.fn<() => Promise<unknown>>(() =>
+          Promise.resolve({
+            id: 42n,
+            email: 'new.email@example.com',
+            emailVerifiedAt: now,
+          }),
+        ),
+      },
+    };
+
+    const prisma = {
+      user: {
+        findUnique: jest
+          .fn<() => Promise<unknown>>()
+          .mockResolvedValueOnce({
+            id: 42n,
+            email: 'old.email@example.com',
+            passwordHash,
+            isActive: true,
+          })
+          .mockResolvedValueOnce(null),
+      },
+      $transaction: jest.fn((cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+    } as unknown as PrismaService;
+
+    const invalidateUser = jest.fn<() => Promise<void>>(() => Promise.resolve());
+    const authCache = { invalidateUser } as unknown as AuthCacheService;
+    const auditRecord = jest.fn<() => Promise<void>>(() => Promise.resolve());
+    const auditLog = { record: auditRecord } as unknown as AuditLogService;
+
+    const usersService = {
+      parseUserId: (id: string) => BigInt(id),
+      toProfileDto: jest.fn(() => ({
+        id: '42',
+        email: 'new.email@example.com',
+        email_verified_at: now.toISOString(),
+        full_name: 'Buyer User',
+        roles: ['b2b_buyer'],
+      })),
+    } as unknown as UsersService;
+
+    const redis = {
+      isAvailable: () => true,
+      getJson: jest.fn(<T>(key: string): Promise<T | null> => {
+        const raw = redisMap.get(key);
+        return Promise.resolve(raw ? (JSON.parse(raw) as T) : null);
+      }),
+      setJson: jest.fn((key: string, value: unknown) => {
+        redisMap.set(key, JSON.stringify(value));
+        return Promise.resolve();
+      }),
+      del: jest.fn((...keys: string[]) => {
+        for (const k of keys) redisMap.delete(k);
+        return Promise.resolve();
+      }),
+    } as unknown as RedisService;
+
+    const emailService = {
+      sendOtpEmail: jest.fn((to: string, code: string) => {
+        sentEmails.push({ to, code });
+        return Promise.resolve();
+      }),
+    } as unknown as EmailService;
+
+    const config = {
+      otpTtlSeconds: 600,
+      otpCooldownSeconds: 60,
+      otpMaxAttempts: 5,
+      otpHmacSecret: 'unit-test-otp-hmac-secret-1234567890',
+    } as unknown as AppConfigService;
+
+    const service = new AuthService(
+      prisma,
+      usersService,
+      {} as JwtService,
+      config,
+      authCache,
+      undefined,
+      undefined,
+      auditLog,
+      redis,
+      emailService,
+    );
+
+    const dispatchRes = await service.requestEmailChange('42', {
+      new_email: 'New.Email@Example.com',
+      current_password: 'CurrentPass123!',
+    });
+    expect(dispatchRes.success).toBe(true);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].to).toBe('new.email@example.com');
+
+    // Wrong OTP fails with 401
+    const wrongCode = sentEmails[0].code === '000000' ? '111111' : '000000';
+    await expect(
+      service.confirmEmailChange('42', { code: wrongCode }, clientContext),
+    ).rejects.toMatchObject({ code: ErrorCode.UNAUTHORIZED });
+
+    const profile = await service.confirmEmailChange(
+      '42',
+      { code: sentEmails[0].code },
+      clientContext,
+    );
+    expect(profile.email).toBe('new.email@example.com');
+    expect(profile.email_verified_at).toBeTruthy();
+    expect(redisMap.size).toBe(0);
+    expect(invalidateUser).toHaveBeenCalledWith('42');
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'AUTH_EMAIL_CHANGED' }),
+    );
   });
 });

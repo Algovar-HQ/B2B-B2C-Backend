@@ -31,10 +31,12 @@ import {
 } from './dto/auth.dto';
 import {
   type ChangePasswordInput,
+  type ConfirmEmailChangeInput,
   type ForgotPasswordInput,
   type OtpDispatchResponseDto,
   type OtpRequestInput,
   type OtpVerifyInput,
+  type RequestEmailChangeInput,
   type ResetPasswordInput,
 } from './dto/otp-password.dto';
 import { MfaService } from './mfa.service';
@@ -385,12 +387,18 @@ export class AuthService {
 
     await this.redis.setJson(pendingKey, updatedRecord, ttlSeconds);
 
-    await this.emailService.sendOtpEmail(
-      email,
-      code,
-      'account registration',
-      Math.max(1, Math.ceil(ttlSeconds / 60)),
-    );
+    try {
+      await this.emailService.sendOtpEmail(
+        email,
+        code,
+        'account registration',
+        Math.max(1, Math.ceil(ttlSeconds / 60)),
+      );
+    } catch (error) {
+      const remainingTtl = Math.max(1, Math.ceil((pending.expiresAtMs - nowMs) / 1000));
+      await this.redis.setJson(pendingKey, pending, remainingTtl);
+      throw error;
+    }
 
     this.logger.log(`Resent registration OTP for ${email}`);
     return {
@@ -1409,6 +1417,233 @@ export class AuthService {
       success: true,
       message: 'Password changed successfully',
     };
+  }
+
+  async requestEmailChange(
+    rawUserId: string,
+    input: RequestEmailChangeInput,
+  ): Promise<OtpDispatchResponseDto> {
+    if (!this.redis?.isAvailable() || !this.emailService) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Email change verification service is unavailable',
+      });
+    }
+
+    const userId = this.usersService.parseUserId(rawUserId);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, passwordHash: true, isActive: true },
+    });
+
+    if (!user || !user.isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'User account is unavailable',
+      });
+    }
+
+    if (user.passwordHash) {
+      if (!input.current_password) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Current password is required to change email',
+        });
+      }
+      const passwordOk = await argon2.verify(user.passwordHash, input.current_password);
+      if (!passwordOk) {
+        throw new AppException({
+          statusCode: HttpStatus.UNAUTHORIZED,
+          code: ErrorCode.UNAUTHORIZED,
+          message: 'Current password is incorrect',
+        });
+      }
+    }
+
+    const newEmail = input.new_email.trim().toLowerCase();
+    if (user.email === newEmail) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'New email must differ from current email',
+      });
+    }
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email: newEmail },
+      select: { id: true },
+    });
+    if (existing && existing.id !== userId) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+        message: 'An account with this email already exists',
+      });
+    }
+
+    const key = `auth:email_change:${rawUserId}`;
+    const existingPending = await this.redis.getJson<{
+      cooldownUntilMs: number;
+    }>(key);
+    const nowMs = Date.now();
+    if (existingPending && existingPending.cooldownUntilMs > nowMs) {
+      const retryAfter = Math.max(1, Math.ceil((existingPending.cooldownUntilMs - nowMs) / 1000));
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: `Please wait ${retryAfter}s before requesting another verification code`,
+      });
+    }
+
+    const code = randomInt(100_000, 1_000_000).toString();
+    const ttlSeconds = this.config.otpTtlSeconds;
+    const cooldownSeconds = this.config.otpCooldownSeconds;
+    const maxAttempts = this.config.otpMaxAttempts;
+
+    await this.redis.setJson(
+      key,
+      {
+        userId: rawUserId,
+        newEmail,
+        codeHash: hashScopedOtp(this.config.otpHmacSecret, 'email', 'email_change', newEmail, code),
+        attempts: 0,
+        maxAttempts,
+        cooldownUntilMs: nowMs + cooldownSeconds * 1000,
+        expiresAtMs: nowMs + ttlSeconds * 1000,
+      },
+      ttlSeconds,
+    );
+
+    try {
+      await this.emailService.sendOtpEmail(
+        newEmail,
+        code,
+        'email change confirmation',
+        Math.max(1, Math.ceil(ttlSeconds / 60)),
+      );
+    } catch (error) {
+      await this.redis.del(key);
+      throw error;
+    }
+
+    this.logger.log(`Dispatched email change OTP for user ${rawUserId}`);
+    return {
+      success: true,
+      message: 'Verification code sent to your new email address',
+      expires_in_seconds: ttlSeconds,
+    };
+  }
+
+  async confirmEmailChange(
+    rawUserId: string,
+    input: ConfirmEmailChangeInput,
+    context: RequestClientContext,
+  ): Promise<UserProfileDto> {
+    if (!this.redis?.isAvailable()) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Email change verification service is unavailable',
+      });
+    }
+
+    const key = `auth:email_change:${rawUserId}`;
+    const pending = await this.redis.getJson<{
+      userId: string;
+      newEmail: string;
+      codeHash: string;
+      attempts: number;
+      maxAttempts: number;
+      cooldownUntilMs: number;
+      expiresAtMs: number;
+    }>(key);
+
+    const nowMs = Date.now();
+    if (!pending || pending.userId !== rawUserId || pending.expiresAtMs <= nowMs) {
+      if (pending) {
+        await this.redis.del(key);
+      }
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Verification code is invalid or expired',
+      });
+    }
+
+    if (pending.attempts >= pending.maxAttempts) {
+      await this.redis.del(key);
+      throw new AppException({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: ErrorCode.TOO_MANY_REQUESTS,
+        message: 'Maximum verification attempts exceeded. Please request a new code.',
+      });
+    }
+
+    const submittedHash = hashScopedOtp(
+      this.config.otpHmacSecret,
+      'email',
+      'email_change',
+      pending.newEmail,
+      input.code.trim(),
+    );
+
+    if (!constantTimeEqualsHex(submittedHash, pending.codeHash)) {
+      const nextAttempts = pending.attempts + 1;
+      if (nextAttempts >= pending.maxAttempts) {
+        await this.redis.del(key);
+        throw new AppException({
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          code: ErrorCode.TOO_MANY_REQUESTS,
+          message: 'Maximum verification attempts exceeded. Please request a new code.',
+        });
+      }
+
+      const remainingTtl = Math.max(1, Math.ceil((pending.expiresAtMs - nowMs) / 1000));
+      await this.redis.setJson(key, { ...pending, attempts: nextAttempts }, remainingTtl);
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Verification code is invalid or expired',
+      });
+    }
+
+    const userId = this.usersService.parseUserId(rawUserId);
+    const updatedProfile = await this.prisma.$transaction(async (tx) => {
+      const conflict = await tx.user.findUnique({
+        where: { email: pending.newEmail },
+        select: { id: true },
+      });
+      if (conflict && conflict.id !== userId) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'An account with this email already exists',
+        });
+      }
+
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
+        data: {
+          email: pending.newEmail,
+          emailVerifiedAt: new Date(),
+        },
+        include: userWithAccessInclude,
+      });
+
+      return this.usersService.toProfileDto(updatedUser);
+    });
+
+    await this.redis.del(key);
+    await this.authCache?.invalidateUser(rawUserId);
+    await this.recordAudit('AUTH_EMAIL_CHANGED', userId, rawUserId, context, {
+      new_email: pending.newEmail,
+    });
+
+    this.logger.log(`Changed verified email for user ${rawUserId}`);
+    return updatedProfile;
   }
 
   private async completeOtpRegistration(

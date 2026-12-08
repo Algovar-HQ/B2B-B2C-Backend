@@ -141,6 +141,7 @@ export const envSchema = z
     AUTH_MAX_FAILED_LOGIN_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
     AUTH_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
     RATE_LIMIT_ENABLED: booleanStringSchema.default(true),
+    TRUST_PROXY: booleanStringSchema.default(false),
 
     LOCAL_STORAGE_PATH: z.string().trim().min(1).default('./storage/private'),
     DOCUMENT_MAX_FILE_BYTES: z.coerce

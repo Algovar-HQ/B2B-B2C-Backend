@@ -46,4 +46,26 @@ describe('RateLimitGuard', () => {
       expect(third.headers['Retry-After']).toBeDefined();
     }
   });
+
+  it('ignores spoofed x-forwarded-for headers and relies on req.ip', async () => {
+    const reflector = {
+      getAllAndOverride: () => ({ limit: 1, windowSeconds: 60, keyPrefix: 'test:spoof' }),
+    } as unknown as Reflector;
+    const guard = new RateLimitGuard(reflector, config);
+
+    const makeSpoofedCtx = (forwarded: string) =>
+      ({
+        getHandler: () => ({}),
+        getClass: () => ({}),
+        switchToHttp: () => ({
+          getRequest: () => ({ headers: { 'x-forwarded-for': forwarded }, ip: '10.0.0.5' }),
+          getResponse: () => ({ setHeader: () => undefined }),
+        }),
+      }) as never;
+
+    await expect(guard.canActivate(makeSpoofedCtx('1.1.1.1'))).resolves.toBe(true);
+    await expect(guard.canActivate(makeSpoofedCtx('2.2.2.2'))).rejects.toMatchObject({
+      code: ErrorCode.TOO_MANY_REQUESTS,
+    });
+  });
 });

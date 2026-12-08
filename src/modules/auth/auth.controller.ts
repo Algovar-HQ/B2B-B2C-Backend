@@ -26,6 +26,7 @@ import {
 } from '../../common/http/request-context.util';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
+import { UserProfileDto } from '../users/dto/user.dto';
 import { AuthService } from './auth.service';
 import {
   AuthResponseDto,
@@ -68,6 +69,9 @@ import {
   ChangePasswordDto,
   type ChangePasswordInput,
   changePasswordSchema,
+  ConfirmEmailChangeDto,
+  type ConfirmEmailChangeInput,
+  confirmEmailChangeSchema,
   ForgotPasswordDto,
   type ForgotPasswordInput,
   forgotPasswordSchema,
@@ -78,6 +82,9 @@ import {
   OtpVerifyDto,
   type OtpVerifyInput,
   otpVerifySchema,
+  RequestEmailChangeDto,
+  type RequestEmailChangeInput,
+  requestEmailChangeSchema,
   ResetPasswordDto,
   type ResetPasswordInput,
   resetPasswordSchema,
@@ -219,6 +226,7 @@ export class AuthController {
   }
 
   @Post('verify-email/request')
+  @RateLimit({ limit: 5, windowSeconds: 60, keyPrefix: 'auth:verify_email:request' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Send an email verification OTP via Google SMTP' })
@@ -234,6 +242,7 @@ export class AuthController {
   }
 
   @Post('verify-email/confirm')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:verify_email:confirm' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Confirm email address using 6-digit verification OTP' })
@@ -241,6 +250,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   confirmEmailVerification(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(verifyCodeConfirmSchema)) body: VerifyCodeConfirmInput,
@@ -248,7 +258,45 @@ export class AuthController {
     return this.authService.confirmEmailVerification(user.id, body.code);
   }
 
+  @Post('email/change/request')
+  @RateLimit({ limit: 5, windowSeconds: 60, keyPrefix: 'auth:email_change:request' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Send a 6-digit OTP to confirm changing the authenticated user email' })
+  @ApiBody({ type: RequestEmailChangeDto })
+  @ApiResponse({ status: 200, type: OtpDispatchResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  requestEmailChange(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(requestEmailChangeSchema)) body: RequestEmailChangeInput,
+  ): Promise<OtpDispatchResponseDto> {
+    return this.authService.requestEmailChange(user.id, body);
+  }
+
+  @Post('email/change/confirm')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:email_change:confirm' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Verify 6-digit OTP to finalize changing authenticated user email' })
+  @ApiBody({ type: ConfirmEmailChangeDto })
+  @ApiResponse({ status: 200, type: UserProfileDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  confirmEmailChange(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(confirmEmailChangeSchema)) body: ConfirmEmailChangeInput,
+    @Req() req: Request,
+  ): Promise<UserProfileDto> {
+    return this.authService.confirmEmailChange(user.id, body, this.extractContext(req));
+  }
+
   @Post('verify-phone/request')
+  @RateLimit({ limit: 5, windowSeconds: 60, keyPrefix: 'auth:verify_phone:request' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Send a phone verification OTP' })
@@ -264,6 +312,7 @@ export class AuthController {
   }
 
   @Post('verify-phone/confirm')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:verify_phone:confirm' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Confirm phone number using 6-digit verification OTP' })
@@ -271,6 +320,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   confirmPhoneVerification(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(verifyCodeConfirmSchema)) body: VerifyCodeConfirmInput,
@@ -314,6 +364,7 @@ export class AuthController {
   }
 
   @Post('password/change')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:password:change' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Change password for authenticated user and revoke other sessions' })
@@ -321,6 +372,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   changePassword(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePasswordInput,
@@ -329,17 +381,20 @@ export class AuthController {
   }
 
   @Post('mfa/setup')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:mfa:setup' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Initialize TOTP MFA setup and return secret + otpauth URI' })
   @ApiResponse({ status: 200, type: MfaSetupResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   setupMfa(@CurrentUser() user: AuthenticatedUser): Promise<MfaSetupResponseDto> {
     return this.mfaService.setupMfa(user.id);
   }
 
   @Post('mfa/enable')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:mfa:enable' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Confirm TOTP code to enable MFA and generate backup codes' })
@@ -347,6 +402,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: MfaEnableResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   enableMfa(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(mfaCodeBodySchema)) body: MfaCodeBodyInput,
@@ -356,6 +412,7 @@ export class AuthController {
   }
 
   @Post('mfa/disable')
+  @RateLimit({ limit: 10, windowSeconds: 60, keyPrefix: 'auth:mfa:disable' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Disable TOTP MFA using current TOTP/backup code and password' })
@@ -363,6 +420,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: LogoutResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
   disableMfa(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(mfaDisableSchema)) body: MfaDisableInput,

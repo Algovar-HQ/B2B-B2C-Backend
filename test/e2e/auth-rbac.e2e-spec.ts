@@ -179,8 +179,56 @@ function createInMemoryPrismaMock() {
         Object.assign(found, data, { updatedAt: new Date() });
         return Promise.resolve(buildUserWithAccess(found));
       }),
-      findMany: jest.fn(() => Promise.resolve(users.map(buildUserWithAccess))),
-      count: jest.fn(() => Promise.resolve(users.length)),
+      findMany: jest.fn(
+        (args?: {
+          where?: {
+            OR?: Array<{
+              email?: { contains: string };
+              fullName?: { contains: string };
+              phone?: { contains: string };
+            }>;
+          };
+        }) => {
+          const search =
+            args?.where?.OR?.find(
+              (clause) => clause.email?.contains,
+            )?.email?.contains.toLowerCase() ?? '';
+          const matched = search
+            ? users.filter(
+                (u) =>
+                  u.email.toLowerCase().includes(search) ||
+                  u.fullName.toLowerCase().includes(search) ||
+                  (u.phone ?? '').toLowerCase().includes(search),
+              )
+            : users;
+          return Promise.resolve(matched.map(buildUserWithAccess));
+        },
+      ),
+      count: jest.fn(
+        (args?: {
+          where?: {
+            OR?: Array<{
+              email?: { contains: string };
+            }>;
+          };
+        }) => {
+          const search =
+            args?.where?.OR?.find(
+              (clause) => clause.email?.contains,
+            )?.email?.contains.toLowerCase() ?? '';
+          if (!search) {
+            return Promise.resolve(users.length);
+          }
+          return Promise.resolve(
+            users.filter(
+              (u) =>
+                u.email.toLowerCase().includes(search) ||
+                u.fullName.toLowerCase().includes(search) ||
+                (u.phone ?? '').toLowerCase().includes(search),
+            ).length,
+          );
+        },
+      ),
     },
     role: {
       upsert: jest.fn(
@@ -506,9 +554,15 @@ function createInMemoryRedisMock() {
       return Promise.resolve();
     }),
     del: jest.fn((...keys: string[]) => {
-      for (const k of keys) store.delete(k);
+      for (const k of keys) {
+        store.delete(k);
+        counters.delete(k);
+      }
       return Promise.resolve();
     }),
+    resetCounters: () => {
+      counters.clear();
+    },
     incrWithTtl: jest.fn((key: string, windowSeconds: number) => {
       const now = Date.now();
       const existing = counters.get(key);
@@ -916,5 +970,76 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
       .expect(429);
 
     expect(lockedRes.body.error.code).toBe('TOO_MANY_REQUESTS');
+
+    // Admin unlocks account early -> user can log in immediately and change verified email via OTP
+    const adminLoginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'admin@example.com', password: 'AdminPass123!' })
+      .expect(200);
+    const adminToken = adminLoginRes.body.tokens.access_token as string;
+
+    const listRes = await request(app!.getHttpServer())
+      .get('/api/v1/users')
+      .query({ search: 'lockout@example.com' })
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const lockoutUserId = listRes.body.items[0].id as string;
+
+    await request(app!.getHttpServer())
+      .post(`/api/v1/users/${lockoutUserId}/unlock`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    redisMock.resetCounters();
+
+    const unlockedLoginRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'lockout@example.com', password: 'LockoutPass123!' })
+      .expect(200);
+    const userToken = unlockedLoginRes.body.tokens.access_token as string;
+
+    // 2-step OTP email change
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/email/change/request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        new_email: 'lockout.updated@example.com',
+        current_password: 'LockoutPass123!',
+      })
+      .expect(200);
+
+    const changeCode = dispatchedEmailOtps.get('lockout.updated@example.com');
+    expect(changeCode).toMatch(/^\d{6}$/);
+
+    const changedProfileRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/email/change/confirm')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ code: changeCode })
+      .expect(200);
+    expect(changedProfileRes.body.email).toBe('lockout.updated@example.com');
+    expect(changedProfileRes.body.email_verified_at).toBeTruthy();
+
+    // Admin MFA recovery reset clears MFA and revokes active sessions
+    const mfaSetupRes = await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/setup')
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/mfa/enable')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ code: generateTotpCode(mfaSetupRes.body.secret as string) })
+      .expect(200);
+
+    const resetMfaRes = await request(app!.getHttpServer())
+      .post(`/api/v1/users/${lockoutUserId}/mfa/reset`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(resetMfaRes.body.mfa_enabled).toBe(false);
+
+    // Previously issued token was revoked by admin MFA reset
+    await request(app!.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(401);
   });
 });

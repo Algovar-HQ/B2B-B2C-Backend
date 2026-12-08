@@ -82,7 +82,6 @@ export class OtpService {
     const ttlSeconds = this.config.otpTtlSeconds;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-console.log(code)
     await this.prisma.$transaction(async (tx) => {
       await tx.otpChallenge.updateMany({
         where: {
