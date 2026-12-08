@@ -56,15 +56,31 @@ export function sanitizeOriginalFileName(rawName: string | undefined, fallbackEx
   return base.slice(0, 180);
 }
 
-export function inspectUploadedDocument(
+export const AVATAR_MAX_FILE_BYTES = 2 * 1024 * 1024;
+
+export interface ValidatedImageFile {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  extension: '.jpg' | '.png' | '.webp';
+  sizeBytes: number;
+  checksumSha256: string;
+  buffer: Buffer;
+}
+
+function inspectUploadedBinary(
   file: UploadedDocumentFile | undefined,
   maxBytes: number,
+  options: {
+    label: string;
+    allowPdf: boolean;
+    errorMessage: string;
+  },
 ): ValidatedDocumentFile {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.byteLength === 0) {
     throw new AppException({
       statusCode: HttpStatus.BAD_REQUEST,
       code: ErrorCode.BAD_REQUEST,
-      message: 'Document file is required',
+      message: `${options.label} file is required`,
     });
   }
 
@@ -72,16 +88,16 @@ export function inspectUploadedDocument(
     throw new AppException({
       statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
       code: ErrorCode.BAD_REQUEST,
-      message: `Document exceeds maximum allowed size of ${maxBytes} bytes`,
+      message: `${options.label} exceeds maximum allowed size of ${maxBytes} bytes`,
     });
   }
 
   const detected = detectAllowedFileType(file.buffer);
-  if (!detected) {
+  if (!detected || (!options.allowPdf && detected.mimeType === 'application/pdf')) {
     throw new AppException({
       statusCode: HttpStatus.BAD_REQUEST,
       code: ErrorCode.BAD_REQUEST,
-      message: 'Unsupported or invalid file content. Allowed formats: PDF, JPEG, PNG, WebP',
+      message: options.errorMessage,
     });
   }
 
@@ -95,4 +111,26 @@ export function inspectUploadedDocument(
     checksumSha256,
     buffer: file.buffer,
   };
+}
+
+export function inspectUploadedDocument(
+  file: UploadedDocumentFile | undefined,
+  maxBytes: number,
+): ValidatedDocumentFile {
+  return inspectUploadedBinary(file, maxBytes, {
+    label: 'Document',
+    allowPdf: true,
+    errorMessage: 'Unsupported or invalid file content. Allowed formats: PDF, JPEG, PNG, WebP',
+  });
+}
+
+export function inspectUploadedImage(
+  file: UploadedDocumentFile | undefined,
+  maxBytes: number = AVATAR_MAX_FILE_BYTES,
+): ValidatedImageFile {
+  return inspectUploadedBinary(file, maxBytes, {
+    label: 'Image',
+    allowPdf: false,
+    errorMessage: 'Unsupported or invalid image content. Allowed formats: JPEG, PNG, WebP',
+  }) as ValidatedImageFile;
 }

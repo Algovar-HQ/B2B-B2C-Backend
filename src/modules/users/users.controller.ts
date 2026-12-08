@@ -1,32 +1,47 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Patch,
   Post,
   Query,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConsumes,
   ApiOperation,
   ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { type Response } from 'express';
+import { AppConfigService } from '../../common/config/app-config.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
+import { Public } from '../../common/decorators/public.decorator';
+import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
+import { type UploadedDocumentFile } from '../documents/dto/document.dto';
 import {
   type AssignRolesInput,
   AssignRolesDto,
   assignRolesSchema,
+  AvatarUploadDto,
+  DeactivateAccountResponseDto,
   type ListUsersQuery,
   listUsersQuerySchema,
   PaginatedUsersResponseDto,
@@ -44,7 +59,10 @@ import { UsersService } from './users.service';
 @ApiBearerAuth('JWT-auth')
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    @Optional() private readonly config?: AppConfigService,
+  ) { }
 
   @Get('me')
   @ApiOperation({ summary: 'Get authenticated user profile' })
@@ -60,11 +78,74 @@ export class UsersController {
   @ApiResponse({ status: 200, type: UserProfileDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
   updateMe(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(updateProfileSchema)) body: UpdateProfileInput,
   ): Promise<UserProfileDto> {
     return this.usersService.updateProfile(user.id, body);
+  }
+
+  @Delete('me')
+  @ApiOperation({ summary: 'Deactivate the authenticated user account and revoke active sessions' })
+  @ApiResponse({ status: 200, type: DeactivateAccountResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  async deactivateMe(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<DeactivateAccountResponseDto> {
+    const result = await this.usersService.deactivateSelf(user.id);
+    this.clearRefreshCookie(res);
+    return result;
+  }
+
+  @Post('me/avatar')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file'))
+  @RateLimit({ limit: 15, windowSeconds: 60, keyPrefix: 'users:avatar:upload' })
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload or replace the authenticated user avatar image (JPEG/PNG/WebP)' })
+  @ApiBody({ type: AvatarUploadDto })
+  @ApiResponse({ status: 200, type: UserProfileDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 413, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 429, type: ApiErrorResponseDto })
+  uploadMyAvatar(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: UploadedDocumentFile | undefined,
+  ): Promise<UserProfileDto> {
+    return this.usersService.uploadAvatar(user.id, file);
+  }
+
+  @Delete('me/avatar')
+  @ApiOperation({ summary: 'Remove the authenticated user avatar image' })
+  @ApiResponse({ status: 200, type: UserProfileDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  deleteMyAvatar(@CurrentUser() user: AuthenticatedUser): Promise<UserProfileDto> {
+    return this.usersService.deleteAvatar(user.id);
+  }
+
+  @Public()
+  @Get('avatars/:userId/:fileName')
+  @ApiOperation({ summary: 'Stream a user uploaded avatar image' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  async getAvatar(
+    @Param('userId') userId: string,
+    @Param('fileName') fileName: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { stream, mimeType } = await this.usersService.getAvatarFile(userId, fileName);
+    res.set({
+      'Content-Type': mimeType,
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'Cache-Control': 'public, max-age=86400, immutable',
+    });
+    return new StreamableFile(stream);
   }
 
   @Get()
@@ -74,6 +155,8 @@ export class UsersController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'is_active', required: false, type: Boolean })
+  @ApiQuery({ name: 'role', required: false, type: String })
   @ApiResponse({ status: 200, type: PaginatedUsersResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
@@ -108,8 +191,9 @@ export class UsersController {
   assignRoles(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(assignRolesSchema)) body: AssignRolesInput,
+    @CurrentUser() admin: AuthenticatedUser,
   ): Promise<UserProfileDto> {
-    return this.usersService.assignRoles(id, body.roles, body.scope);
+    return this.usersService.assignRoles(id, body.roles, body.scope, admin.id, admin.roles);
   }
 
   @Patch(':id/status')
@@ -125,8 +209,9 @@ export class UsersController {
   updateStatus(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(updateUserStatusSchema)) body: UpdateUserStatusInput,
+    @CurrentUser() admin: AuthenticatedUser,
   ): Promise<UserProfileDto> {
-    return this.usersService.updateUserStatus(id, body.is_active);
+    return this.usersService.updateUserStatus(id, body.is_active, admin.id, admin.roles);
   }
 
   @Post(':id/unlock')
@@ -162,5 +247,16 @@ export class UsersController {
     @CurrentUser() admin: AuthenticatedUser,
   ): Promise<UserProfileDto> {
     return this.usersService.resetUserMfa(id, admin.id);
+  }
+
+  private clearRefreshCookie(res: Response): void {
+    if (!this.config) return;
+    res.clearCookie(this.config.cookieRefreshName, {
+      httpOnly: true,
+      secure: this.config.cookieSecure,
+      sameSite: this.config.cookieSameSite,
+      path: this.config.cookiePath,
+      ...(this.config.cookieDomain ? { domain: this.config.cookieDomain } : {}),
+    });
   }
 }

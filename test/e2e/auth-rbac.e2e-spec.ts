@@ -3,6 +3,7 @@ import { type INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
+import { Readable } from 'node:stream';
 import request from 'supertest';
 import { type App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
@@ -10,6 +11,7 @@ import { AppConfigService } from '../../src/common/config/app-config.service';
 import { GoogleOAuthService } from '../../src/modules/auth/google-oauth.service';
 import { generateTotpCode } from '../../src/modules/auth/utils/totp.util';
 import { PrismaService } from '../../src/database/prisma.service';
+import { StorageService } from '../../src/modules/documents/storage/storage.interface';
 import { EmailService } from '../../src/modules/notifications/email.service';
 import { SmsService } from '../../src/modules/notifications/sms.service';
 import { RedisService } from '../../src/redis/redis.service';
@@ -194,55 +196,94 @@ function createInMemoryPrismaMock() {
         Object.assign(found, data, { updatedAt: new Date() });
         return Promise.resolve(buildUserWithAccess(found));
       }),
-      findMany: jest.fn(
-        (args?: {
-          where?: {
-            OR?: Array<{
-              email?: { contains: string };
-              fullName?: { contains: string };
-              phone?: { contains: string };
-            }>;
-          };
-        }) => {
-          const search =
-            args?.where?.OR?.find(
-              (clause) => clause.email?.contains,
-            )?.email?.contains.toLowerCase() ?? '';
-          const matched = search
-            ? users.filter(
-                (u) =>
-                  u.email.toLowerCase().includes(search) ||
-                  u.fullName.toLowerCase().includes(search) ||
-                  (u.phone ?? '').toLowerCase().includes(search),
-              )
-            : users;
-          return Promise.resolve(matched.map(buildUserWithAccess));
-        },
-      ),
-      count: jest.fn(
-        (args?: {
-          where?: {
-            OR?: Array<{
-              email?: { contains: string };
-            }>;
-          };
-        }) => {
-          const search =
-            args?.where?.OR?.find(
-              (clause) => clause.email?.contains,
-            )?.email?.contains.toLowerCase() ?? '';
-          if (!search) {
-            return Promise.resolve(users.length);
+      findMany: jest.fn((args?: { where?: Record<string, unknown> }) => {
+        const matchesWhere = (u: MockUser, where?: Record<string, unknown>): boolean => {
+          if (!where) return true;
+          if (typeof where.isActive === 'boolean' && u.isActive !== where.isActive) {
+            return false;
           }
-          return Promise.resolve(
-            users.filter(
-              (u) =>
+          if (Array.isArray(where.AND)) {
+            return (where.AND as Array<Record<string, unknown>>).every((sub) =>
+              matchesWhere(u, sub),
+            );
+          }
+          if (Array.isArray(where.OR)) {
+            const clauses = where.OR as Array<Record<string, unknown>>;
+            const searchClause = clauses.find(
+              (clause) =>
+                typeof (clause.email as { contains?: unknown } | undefined)?.contains === 'string',
+            );
+            if (searchClause) {
+              const search = (searchClause.email as { contains: string }).contains.toLowerCase();
+              return (
                 u.email.toLowerCase().includes(search) ||
                 u.fullName.toLowerCase().includes(search) ||
-                (u.phone ?? '').toLowerCase().includes(search),
-            ).length,
-          );
-        },
+                (u.phone ?? '').toLowerCase().includes(search)
+              );
+            }
+            const roleClause = clauses.find((clause) => clause.userRoles !== undefined);
+            if (roleClause) {
+              const roleCode = (roleClause.userRoles as { some?: { role?: { code?: string } } })
+                .some?.role?.code;
+              return roleCode ? u.roles.includes(roleCode) : true;
+            }
+          }
+          return true;
+        };
+
+        const matched = users.filter((u) => matchesWhere(u, args?.where));
+        return Promise.resolve(matched.map(buildUserWithAccess));
+      }),
+      count: jest.fn((args?: { where?: Record<string, unknown> }) => {
+        const matchesWhere = (u: MockUser, where?: Record<string, unknown>): boolean => {
+          if (!where) return true;
+          if (typeof where.isActive === 'boolean' && u.isActive !== where.isActive) {
+            return false;
+          }
+          if (Array.isArray(where.AND)) {
+            return (where.AND as Array<Record<string, unknown>>).every((sub) =>
+              matchesWhere(u, sub),
+            );
+          }
+          if (Array.isArray(where.OR)) {
+            const clauses = where.OR as Array<Record<string, unknown>>;
+            const searchClause = clauses.find(
+              (clause) =>
+                typeof (clause.email as { contains?: unknown } | undefined)?.contains === 'string',
+            );
+            if (searchClause) {
+              const search = (searchClause.email as { contains: string }).contains.toLowerCase();
+              return (
+                u.email.toLowerCase().includes(search) ||
+                u.fullName.toLowerCase().includes(search) ||
+                (u.phone ?? '').toLowerCase().includes(search)
+              );
+            }
+            const roleClause = clauses.find((clause) => clause.userRoles !== undefined);
+            if (roleClause) {
+              const roleCode = (roleClause.userRoles as { some?: { role?: { code?: string } } })
+                .some?.role?.code;
+              return roleCode ? u.roles.includes(roleCode) : true;
+            }
+          }
+          return true;
+        };
+
+        return Promise.resolve(users.filter((u) => matchesWhere(u, args?.where)).length);
+      }),
+    },
+    locale: {
+      findUnique: jest.fn(({ where }: { where: { code: string } }) =>
+        Promise.resolve(
+          where.code === 'en' || where.code === 'bn' ? { code: where.code, isActive: true } : null,
+        ),
+      ),
+    },
+    country: {
+      findUnique: jest.fn(({ where }: { where: { code: string } }) =>
+        Promise.resolve(
+          where.code === 'BD' || where.code === 'US' ? { code: where.code, isActive: true } : null,
+        ),
       ),
     },
     role: {
@@ -767,6 +808,25 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
     }),
   };
 
+  const avatarObjects = new Map<string, Buffer>();
+  const storageMock = {
+    putObject: jest.fn((key: string, data: Buffer) => {
+      avatarObjects.set(key, data);
+      return Promise.resolve();
+    }),
+    getObjectStream: jest.fn((key: string) => {
+      const buf = avatarObjects.get(key);
+      if (!buf) {
+        return Promise.reject(new Error('Not found'));
+      }
+      return Promise.resolve(Readable.from(buf));
+    }),
+    deleteObject: jest.fn((key: string) => {
+      avatarObjects.delete(key);
+      return Promise.resolve();
+    }),
+  };
+
   beforeAll(async () => {
     await prismaMock.seedAdmin();
 
@@ -783,6 +843,8 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
       .useValue(smsMock)
       .overrideProvider(GoogleOAuthService)
       .useValue(googleOAuthMock)
+      .overrideProvider(StorageService)
+      .useValue(storageMock)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -1317,6 +1379,89 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
     await request(app!.getHttpServer())
       .post('/api/v1/auth/oauth/exchange')
       .send({ code: exchangeCode })
+      .expect(401);
+
+    // Users module completeness: referral_code visibility, FK validation, filtered admin list, and self-deactivation
+    const meRes = await request(app!.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+    expect(meRes.body.referral_code).toMatch(/^USR-/);
+
+    await request(app!.getHttpServer())
+      .patch('/api/v1/users/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ country_code: 'ZZ' })
+      .expect(400);
+
+    const patchedMe = await request(app!.getHttpServer())
+      .patch('/api/v1/users/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ locale: 'bn', country_code: 'BD' })
+      .expect(200);
+    expect(patchedMe.body.locale).toBe('bn');
+    expect(patchedMe.body.country_code).toBe('BD');
+
+    // Avatar upload rejects PDFs, accepts valid PNG, serves publicly, and deletes cleanly
+    await request(app!.getHttpServer())
+      .post('/api/v1/users/me/avatar')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .attach('file', Buffer.from('%PDF-1.4\nnot-an-image'), 'doc.pdf')
+      .expect(400);
+
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03,
+    ]);
+    const avatarUploadRes = await request(app!.getHttpServer())
+      .post('/api/v1/users/me/avatar')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .attach('file', pngBytes, 'avatar.png')
+      .expect(200);
+    const uploadedAvatarUrl = avatarUploadRes.body.avatar_url as string;
+    expect(uploadedAvatarUrl).toMatch(/^\/api\/v1\/users\/avatars\/\d+\/[0-9a-f-]{36}\.png$/);
+
+    const avatarFetchRes = await request(app!.getHttpServer()).get(uploadedAvatarUrl).expect(200);
+    expect(avatarFetchRes.headers['content-type']).toContain('image/png');
+    expect(avatarFetchRes.headers['cross-origin-resource-policy']).toBe('cross-origin');
+
+    const avatarDeleteRes = await request(app!.getHttpServer())
+      .delete('/api/v1/users/me/avatar')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+    expect(avatarDeleteRes.body.avatar_url).toBeNull();
+
+    const adminLoginForUsers = await request(app!.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'admin@example.com', password: 'AdminPass123!' })
+      .expect(200);
+    const adminAccessToken = adminLoginForUsers.body.tokens.access_token as string;
+    const adminUserId = adminLoginForUsers.body.user.id as string;
+
+    const filteredAdmins = await request(app!.getHttpServer())
+      .get('/api/v1/users')
+      .query({ is_active: true, role: 'platform_admin' })
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .expect(200);
+    expect(filteredAdmins.body.items).toEqual([
+      expect.objectContaining({ email: 'admin@example.com' }),
+    ]);
+
+    // Admin cannot deactivate their own account via admin status route
+    await request(app!.getHttpServer())
+      .patch(`/api/v1/users/${adminUserId}/status`)
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .send({ is_active: false })
+      .expect(400);
+
+    // Self-deactivation revokes all user sessions immediately
+    await request(app!.getHttpServer())
+      .delete('/api/v1/users/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    await request(app!.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${accessToken}`)
       .expect(401);
   });
 });
