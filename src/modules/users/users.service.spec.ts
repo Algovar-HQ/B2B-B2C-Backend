@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import { Readable } from 'node:stream';
+import sharp from 'sharp';
 import { type AppConfigService } from '../../common/config/app-config.service';
 import { type PrismaService } from '../../database/prisma.service';
 import { type AuthCacheService } from '../../redis/auth-cache.service';
@@ -275,7 +276,16 @@ describe('UsersService', () => {
 
   it('uploads, replaces, serves, and deletes user avatars safely', async () => {
     const oldUuid = '11111111-1111-4111-8111-111111111111';
-    const pngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+    const pngBuffer = await sharp({
+      create: {
+        width: 8,
+        height: 8,
+        channels: 4,
+        background: { r: 255, g: 0, b: 0, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
     let currentAvatarUrl: string | null = `/api/v1/users/avatars/10/${oldUuid}.jpg`;
 
     const prisma = {
@@ -321,13 +331,13 @@ describe('UsersService', () => {
       buffer: pngBuffer,
     });
 
-    expect(uploaded.avatar_url).toMatch(/^\/api\/v1\/users\/avatars\/10\/[0-9a-f-]{36}\.png$/);
+    expect(uploaded.avatar_url).toMatch(/^\/api\/v1\/users\/avatars\/10\/[0-9a-f-]{36}\.webp$/);
     expect(storage.putObject).toHaveBeenCalledTimes(1);
     expect(storage.deleteObject).toHaveBeenCalledWith(`avatars/users/10/${oldUuid}.jpg`);
 
     const savedFileName = uploaded.avatar_url!.split('/').pop()!;
     const fetched = await service.getAvatarFile('10', savedFileName);
-    expect(fetched.mimeType).toBe('image/png');
+    expect(fetched.mimeType).toBe('image/webp');
 
     await expect(service.getAvatarFile('10', '../secret.png')).rejects.toThrow(
       'Invalid avatar file name',

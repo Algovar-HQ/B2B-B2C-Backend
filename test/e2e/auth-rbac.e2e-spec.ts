@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
 import { Readable } from 'node:stream';
+import sharp from 'sharp';
 import request from 'supertest';
 import { type App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
@@ -1409,19 +1410,21 @@ describe('Auth, Token Rotation & RBAC (e2e)', () => {
       .attach('file', Buffer.from('%PDF-1.4\nnot-an-image'), 'doc.pdf')
       .expect(400);
 
-    const pngBytes = Buffer.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03,
-    ]);
+    const pngBytes = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 50, g: 150, b: 250, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
     const avatarUploadRes = await request(app!.getHttpServer())
       .post('/api/v1/users/me/avatar')
       .set('Authorization', `Bearer ${accessToken}`)
       .attach('file', pngBytes, 'avatar.png')
       .expect(200);
     const uploadedAvatarUrl = avatarUploadRes.body.avatar_url as string;
-    expect(uploadedAvatarUrl).toMatch(/^\/api\/v1\/users\/avatars\/\d+\/[0-9a-f-]{36}\.png$/);
+    expect(uploadedAvatarUrl).toMatch(/^\/api\/v1\/users\/avatars\/\d+\/[0-9a-f-]{36}\.webp$/);
 
     const avatarFetchRes = await request(app!.getHttpServer()).get(uploadedAvatarUrl).expect(200);
-    expect(avatarFetchRes.headers['content-type']).toContain('image/png');
+    expect(avatarFetchRes.headers['content-type']).toContain('image/webp');
     expect(avatarFetchRes.headers['cross-origin-resource-policy']).toBe('cross-origin');
 
     const avatarDeleteRes = await request(app!.getHttpServer())

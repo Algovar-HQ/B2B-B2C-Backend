@@ -19,7 +19,7 @@ import {
   type UploadedDocumentFile,
 } from './dto/document.dto';
 import { StorageService } from './storage/storage.interface';
-import { inspectUploadedDocument, type ValidatedDocumentFile } from './utils/file-validation.util';
+import { prepareUploadedDocument, type ValidatedDocumentFile } from './utils/file-validation.util';
 
 const PLATFORM_ADMIN_ROLES = new Set(['super_admin', 'platform_admin']);
 const SELLER_DOCUMENT_ROLES = new Set(['seller_owner', 'seller_manager']);
@@ -162,7 +162,7 @@ export class DocumentsService {
       );
     }
 
-    const validatedFile = inspectUploadedDocument(file, this.config.documentMaxFileBytes);
+    const validatedFile = await prepareUploadedDocument(file, this.config.documentMaxFileBytes);
     const storageKey = `documents/${docType.appliesTo}/${target.ownerScopeId}/${randomUUID()}${validatedFile.extension}`;
 
     await this.storage.putObject(storageKey, validatedFile.buffer);
@@ -558,10 +558,12 @@ export class DocumentsService {
       return [];
     }
 
-    const prepared: PreparedOwnerDocument[] = entries.map((entry) => ({
-      documentTypeCode: entry.code,
-      validated: inspectUploadedDocument(entry.file, this.config.documentMaxFileBytes),
-    }));
+    const prepared: PreparedOwnerDocument[] = await Promise.all(
+      entries.map(async (entry) => ({
+        documentTypeCode: entry.code,
+        validated: await prepareUploadedDocument(entry.file, this.config.documentMaxFileBytes),
+      })),
+    );
 
     const docTypes = await this.prisma.documentType.findMany({
       where: {

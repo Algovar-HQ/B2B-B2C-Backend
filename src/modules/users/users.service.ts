@@ -11,8 +11,8 @@ import { AuditLogService } from '../audit/audit-log.service';
 import { type UploadedDocumentFile } from '../documents/dto/document.dto';
 import { StorageService } from '../documents/storage/storage.interface';
 import {
-  AVATAR_MAX_FILE_BYTES,
-  inspectUploadedImage,
+  GLOBAL_IMAGE_MAX_FILE_BYTES,
+  prepareUploadedImage,
 } from '../documents/utils/file-validation.util';
 import {
   type DeactivateAccountResponseDto,
@@ -292,7 +292,11 @@ export class UsersService {
       });
     }
 
-    const validated = inspectUploadedImage(file, AVATAR_MAX_FILE_BYTES);
+    const validated = await prepareUploadedImage(file, GLOBAL_IMAGE_MAX_FILE_BYTES, {
+      maxWidth: 512,
+      maxHeight: 512,
+      quality: 82,
+    });
     const fileName = `${randomUUID()}${validated.extension}`;
     const storageKey = `avatars/users/${rawUserId}/${fileName}`;
     const apiPrefix = this.config?.apiPrefix ?? 'api/v1';

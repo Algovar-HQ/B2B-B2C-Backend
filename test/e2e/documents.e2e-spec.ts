@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import sharp from 'sharp';
 import request from 'supertest';
 import { type App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
@@ -812,9 +813,11 @@ describe('Documents & Private Storage (e2e)', () => {
     );
 
     // 8. Buyer uploads company PNG image
-    const pngPayload = Buffer.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-    ]);
+    const pngPayload = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 0, g: 120, b: 255, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
     const companyDocRes = await request(app!.getHttpServer())
       .post('/api/v1/documents')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -937,8 +940,16 @@ describe('Documents & Private Storage (e2e)', () => {
 
     // 2. Valid multipart request omits store_slug (auto-generated) and stores 3 KYC files atomically
     const pdfBytes = Buffer.from('%PDF-1.4\nsingle-call-license\n');
-    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+    const jpgBytes = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: { r: 220, g: 40, b: 40 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const pngBytes = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 40, g: 200, b: 40, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
 
     const storeRes = await request(app!.getHttpServer())
       .post('/api/v1/sellers')
@@ -1027,7 +1038,16 @@ describe('Documents & Private Storage (e2e)', () => {
 
     // 2. Valid multipart request creates company + stores 2 KYB files atomically
     const coPdfBytes = Buffer.from('%PDF-1.4\ncompany-license\n');
-    const exemptionPngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x02]);
+    const exemptionPngBytes = await sharp({
+      create: {
+        width: 8,
+        height: 8,
+        channels: 4,
+        background: { r: 100, g: 100, b: 200, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
 
     const companyRes = await request(app!.getHttpServer())
       .post('/api/v1/companies')
