@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { forwardRef, HttpStatus, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { type Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { type Readable } from 'node:stream';
@@ -8,6 +8,7 @@ import { ErrorCode } from '../../common/errors/error-codes';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthCacheService } from '../../redis/auth-cache.service';
 import { AuditLogService } from '../audit/audit-log.service';
+import { OtpService } from '../auth/otp.service';
 import { type UploadedDocumentFile } from '../documents/dto/document.dto';
 import { StorageService } from '../documents/storage/storage.interface';
 import {
@@ -77,6 +78,9 @@ export class UsersService {
     @Optional() private readonly auditLog?: AuditLogService,
     @Optional() private readonly storage?: StorageService,
     @Optional() private readonly config?: AppConfigService,
+    @Optional()
+    @Inject(forwardRef(() => OtpService))
+    private readonly otpService?: OtpService,
   ) {}
 
   parseUserId(rawId: string): bigint {
@@ -864,5 +868,141 @@ export class UsersService {
 
     this.logger.log(`Reset MFA for user ${rawUserId} by admin ${rawActorId}`);
     return this.toProfileDto(updatedUser);
+  }
+
+  async sendVerificationEmail(rawUserId: string, rawActorId: string): Promise<{ message: string }> {
+    const userId = this.parseUserId(rawUserId);
+    const actorId = BigInt(rawActorId);
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        emailVerifiedAt: true,
+        isActive: true,
+        deletedAt: true,
+      },
+    });
+
+    if (!user || user.deletedAt) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'User not found',
+      });
+    }
+
+    if (!user.email) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'User does not have an email address',
+      });
+    }
+
+    if (user.emailVerifiedAt) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'User email is already verified',
+      });
+    }
+
+    if (!this.otpService) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.INTERNAL_SERVER_ERROR,
+        message: 'Email verification service is unavailable',
+      });
+    }
+
+    await this.otpService.issueAndSendOtp({
+      userId: user.id,
+      channel: 'email',
+      purpose: 'verify_email',
+      identifier: user.email,
+      ipAddress: null,
+    });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'ADMIN_VERIFICATION_EMAIL_SENT',
+      entityType: 'user',
+      entityId: rawUserId,
+      newValues: { email: user.email },
+    });
+
+    this.logger.log(`Sent verification email to user ${rawUserId} by admin ${rawActorId}`);
+    return { message: 'Verification email sent successfully' };
+  }
+
+  async sendPasswordResetEmail(
+    rawUserId: string,
+    rawActorId: string,
+  ): Promise<{ message: string }> {
+    const userId = this.parseUserId(rawUserId);
+    const actorId = BigInt(rawActorId);
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        isActive: true,
+        deletedAt: true,
+      },
+    });
+
+    if (!user || user.deletedAt) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'User not found',
+      });
+    }
+
+    if (!user.isActive) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Cannot send password reset to an inactive account',
+      });
+    }
+
+    if (!user.email) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'User does not have an email address',
+      });
+    }
+
+    if (!this.otpService) {
+      throw new AppException({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.INTERNAL_SERVER_ERROR,
+        message: 'Password reset service is unavailable',
+      });
+    }
+
+    await this.otpService.issueAndSendOtp({
+      userId: user.id,
+      channel: 'email',
+      purpose: 'password_reset',
+      identifier: user.email,
+      ipAddress: null,
+    });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'ADMIN_PASSWORD_RESET_EMAIL_SENT',
+      entityType: 'user',
+      entityId: rawUserId,
+      newValues: { email: user.email },
+    });
+
+    this.logger.log(`Sent password reset email to user ${rawUserId} by admin ${rawActorId}`);
+    return { message: 'Password reset email sent successfully' };
   }
 }
