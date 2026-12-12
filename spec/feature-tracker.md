@@ -29,8 +29,8 @@
 | **Part 1 — Shared Platform Foundation** | [`implementation-plan.md`](./implementation-plan.md) | 12 | 6 | 0 | 6 |
 | **Part 2 — User & Wholesale Buyer (B2C & B2B)** | [`buyer-plan.md`](./buyer-plan.md) | 28 | 2 | 1 | 25 |
 | **Part 3 — Seller & Wholesaler Portal** | [`seller-plan.md`](./seller-plan.md) | 22 | 2 | 2 | 18 |
-| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 2 | 2 | 21 |
-| **Total** | — | **87** | **12** | **5** | **70** |
+| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 3 | 1 | 21 |
+| **Total** | — | **87** | **13** | **4** | **70** |
 
 ### Milestone Execution Progress (`M0` → `M15`)
 
@@ -143,7 +143,7 @@
 
 | Status | ID | Milestone | Feature | Depends On | SQL Tables | Code Module / Notes |
 | :---: | --- | :---: | --- | --- | --- | --- |
-| `[~]` | `AD-00` | `M0` | Admin Auth, Self-Profile Update (`/admin/profile`), Avatar, Password & Staff MFA Security (`[Default Admin Feature]`) | `SH-01`, `SH-02`, `SH-03` | `users`, `platform_staff`, `user_sessions`, `mfa_backup_codes` | `/auth/*` & `/users/me` exist; dedicated `/admin/profile` + active staff MFA guard pending |
+| `[x]` | `AD-00` | `M0` | Admin Auth, Self-Profile Update (`/admin/profile`), Avatar, Password & Staff MFA Security (`[Default Admin Feature]`) | `SH-01`, `SH-02`, `SH-03` | `users`, `platform_staff`, `user_sessions`, `mfa_backup_codes` | `src/modules/admin/` (`AdminProfileController`, `PlatformStaffGuard`, `@RequireStaffMfa()`) |
 | `[x]` | `AD-01` | `M0` | Platform Staff Invitations, Onboarding, Staff List, Role & Status Management | `AD-00` | `platform_staff`, `invitations`, `roles` | `src/modules/platform-staff/` |
 | `[ ]` | `AD-01B` | `M0` | Admin RBAC Roles & Permissions Matrix CRUD (`[Default Admin Feature]`) | `AD-01` | `roles`, `permissions`, `role_permissions` | New `roles` admin endpoints |
 | `[x]` | `AD-02` | `M0` | Admin User Management (Search/Filter, Status Toggle, Role Assignment, Unlock, MFA Reset) | `AD-01`, `SH-02` | `users`, `user_roles`, `user_sessions` | `src/modules/users/` |

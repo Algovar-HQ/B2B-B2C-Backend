@@ -50,8 +50,8 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
   - [x] Admin login, refresh rotation, logout, session list/revoke (`src/modules/auth/`)
   - [x] Self profile read/update & avatar upload/delete (`GET/PATCH /users/me`, `POST/DELETE /users/me/avatar`)
   - [x] Self password change & TOTP MFA setup/enable/disable (`src/modules/auth/`)
-  - [ ] **[Default Admin Feature]** Dedicated `/admin/profile` (or `/admin/me`) endpoints (`GET/PATCH /admin/profile` to update `full_name`, `phone`, `locale`, `country_code`, `timezone`, avatar) gated by active `platform_staff` status
-  - [ ] **[Default Admin Feature]** Optional admin security policy guard: require MFA enabled (`users.mfa_enabled = true`) and active `platform_staff.status = 'active'` for sensitive admin endpoints
+  - [x] **[Default Admin Feature]** Dedicated `/admin/profile` (or `/admin/me`) endpoints (`GET/PATCH /admin/profile` to update `full_name`, `phone`, `locale`, `country_code`, `timezone`, avatar) gated by active `platform_staff` status
+  - [x] **[Default Admin Feature]** Optional admin security policy guard: require MFA enabled (`users.mfa_enabled = true`) and active `platform_staff.status = 'active'` for sensitive admin endpoints
 
 ---
 
