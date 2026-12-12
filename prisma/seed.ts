@@ -327,14 +327,18 @@ async function main(): Promise<void> {
 
     console.log('Seeded baseline roles, permissions, and document types successfully.');
 
-    const seedAdminEmail = process.env.SEED_SUPER_ADMIN_EMAIL?.trim().toLowerCase();
-    const seedAdminPassword = process.env.SEED_SUPER_ADMIN_PASSWORD?.trim();
+    const isProd = process.env.NODE_ENV === 'production';
+    const seedAdminEmail =
+      process.env.SEED_SUPER_ADMIN_EMAIL?.trim().toLowerCase() ||
+      (isProd ? undefined : 'admin@gmail.com');
+    const seedAdminPassword =
+      process.env.SEED_SUPER_ADMIN_PASSWORD?.trim() || (isProd ? undefined : 'password');
     const seedAdminName = process.env.SEED_SUPER_ADMIN_FULL_NAME?.trim() || 'Platform Super Admin';
 
     if (seedAdminEmail || seedAdminPassword) {
-      if (!seedAdminEmail || !seedAdminPassword || seedAdminPassword.length < 12) {
+      if (!seedAdminEmail || !seedAdminPassword || seedAdminPassword.length < 8) {
         throw new Error(
-          'Both SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD (min 12 chars) must be set together',
+          'Both SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD (min 8 chars) must be set together',
         );
       }
 
@@ -396,6 +400,112 @@ async function main(): Promise<void> {
       });
 
       console.log(`Bootstrapped super_admin account for ${seedAdminEmail}.`);
+    }
+
+    const seedSellerEmail =
+      process.env.SEED_SELLER_EMAIL?.trim().toLowerCase() ||
+      (isProd ? undefined : 'seller@gmail.com');
+    const seedSellerPassword =
+      process.env.SEED_SELLER_PASSWORD?.trim() || (isProd ? undefined : 'password');
+    const seedSellerName = process.env.SEED_SELLER_FULL_NAME?.trim() || 'Demo Wholesale Seller';
+
+    if (seedSellerEmail || seedSellerPassword) {
+      if (!seedSellerEmail || !seedSellerPassword || seedSellerPassword.length < 8) {
+        throw new Error(
+          'Both SEED_SELLER_EMAIL and SEED_SELLER_PASSWORD (min 8 chars) must be set together',
+        );
+      }
+
+      const sellerRole = await prisma.role.findUniqueOrThrow({
+        where: { scope_code: { scope: 'seller', code: 'seller' } },
+      });
+      const sellerOwnerRole = await prisma.role.findUniqueOrThrow({
+        where: { scope_code: { scope: 'seller', code: 'seller_owner' } },
+      });
+
+      const sellerPasswordHash = await argon2.hash(seedSellerPassword, { type: argon2.argon2id });
+      const now = new Date();
+
+      await prisma.$transaction(async (tx) => {
+        const sellerUser = await tx.user.upsert({
+          where: { email: seedSellerEmail },
+          update: {
+            fullName: seedSellerName,
+            passwordHash: sellerPasswordHash,
+            emailVerifiedAt: now,
+            isActive: true,
+          },
+          create: {
+            email: seedSellerEmail,
+            passwordHash: sellerPasswordHash,
+            fullName: seedSellerName,
+            locale: 'en',
+            countryCode: 'BD',
+            emailVerifiedAt: now,
+            termsAcceptedAt: now,
+            isActive: true,
+          },
+        });
+
+        for (const role of [sellerRole, sellerOwnerRole]) {
+          await tx.userRole.upsert({
+            where: {
+              userId_roleId: {
+                userId: sellerUser.id,
+                roleId: role.id,
+              },
+            },
+            update: {},
+            create: {
+              userId: sellerUser.id,
+              roleId: role.id,
+            },
+          });
+        }
+
+        const seller = await tx.seller.upsert({
+          where: { createdByUserId: sellerUser.id },
+          update: {
+            storeName: 'Demo Wholesale Store',
+            verificationStatus: 'approved',
+            approvedAt: now,
+          },
+          create: {
+            legalName: 'Demo Wholesale Trading Ltd.',
+            email: seedSellerEmail,
+            countryCode: 'BD',
+            defaultCurrencyCode: 'BDT',
+            defaultLocale: 'en',
+            b2bMinOrderCurrencyCode: 'BDT',
+            storeName: 'Demo Wholesale Store',
+            storeSlug: 'demo-wholesale-store',
+            description: 'Seeded wholesale and retail seller store for local development',
+            verificationStatus: 'approved',
+            termsAcceptedAt: now,
+            approvedAt: now,
+            createdByUserId: sellerUser.id,
+          },
+        });
+
+        await tx.sellerMember.upsert({
+          where: { userId: sellerUser.id },
+          update: {
+            sellerId: seller.id,
+            roleId: sellerOwnerRole.id,
+            roleScope: 'seller',
+            status: 'active',
+          },
+          create: {
+            sellerId: seller.id,
+            userId: sellerUser.id,
+            roleId: sellerOwnerRole.id,
+            roleScope: 'seller',
+            status: 'active',
+          },
+        });
+      });
+
+      console.log(`Bootstrapped seller_owner account for ${seedSellerEmail}.`);
     }
   } finally {
     await prisma.$disconnect();
