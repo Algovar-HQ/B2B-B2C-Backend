@@ -29,8 +29,8 @@
 | **Part 1 — Shared Platform Foundation** | [`implementation-plan.md`](./implementation-plan.md) | 12 | 6 | 0 | 6 |
 | **Part 2 — User & Wholesale Buyer (B2C & B2B)** | [`buyer-plan.md`](./buyer-plan.md) | 28 | 2 | 1 | 25 |
 | **Part 3 — Seller & Wholesaler Portal** | [`seller-plan.md`](./seller-plan.md) | 22 | 2 | 2 | 18 |
-| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 4 | 1 | 20 |
-| **Total** | — | **87** | **14** | **4** | **69** |
+| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 5 | 1 | 19 |
+| **Total** | — | **87** | **15** | **4** | **68** |
 
 ### Milestone Execution Progress (`M0` → `M15`)
 
@@ -148,7 +148,7 @@
 | `[x]` | `AD-01B` | `M0` | Admin RBAC Roles & Permissions Matrix CRUD (`[Default Admin Feature]`) | `AD-01` | `roles`, `permissions`, `role_permissions` | `src/modules/admin/` (`AdminRolesController`, `AdminRolesService`) |
 | `[x]` | `AD-02` | `M0` | Admin User Management (Search/Filter, Status Toggle, Role Assignment, Unlock, MFA Reset) | `AD-01`, `SH-02` | `users`, `user_roles`, `user_sessions` | `src/modules/users/` |
 | `[~]` | `AD-03` | `M0` | Company KYB Verification, Seller KYC Verification & Document Approval Queue | `AD-01`, `SH-06`, `BY-03`, `SL-01` | `companies`, `sellers`, `seller_verifications`, `documents` | Verify endpoints done; unified pending-queue listing endpoints pending |
-| `[ ]` | `AD-04` | `M0` | Admin Audit Log Explorer & Filtering API (`[Default Admin Feature]`) | `AD-01`, `SH-04` | `audit_logs` | Extend `src/modules/audit/` with controller |
+| `[x]` | `AD-04` | `M0` | Admin Audit Log Explorer & Filtering API (`[Default Admin Feature]`) | `AD-01`, `SH-04` | `audit_logs` | `src/modules/audit/` (`AuditLogsController`, `AuditLogService`) |
 | `[ ]` | `AD-05` | `M1` | Admin Reference Data CRUD (Locales, Currencies, Countries, Country Regions, Units, Document Types) | `AD-01` | `locales`, `currencies`, `countries`, `country_regions`, `units`, `document_types` | `reference` + `documents` modules |
 | `[ ]` | `AD-06` | `M1` | Admin Exchange Rates Management & Base Currency Controls | `AD-05` | `exchange_rates`, `currencies` | `reference` / `fx` module |
 | `[ ]` | `AD-07` | `M1` | Admin Tax Categories, Tax Jurisdictions & Tax Rates Management | `AD-05` | `tax_categories`, `tax_jurisdictions`, `tax_rates` | `tax` module |

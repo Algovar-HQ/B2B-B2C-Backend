@@ -71,7 +71,7 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **SQL Tables:** `users`, `user_roles`, `user_sessions`, `audit_logs`
 - **Checklist:**
   - [x] `AD-02` List/search users (`GET /users`), get user details (`GET /users/:id`), assign roles (`PATCH /users/:id/roles`), activate/deactivate (`PATCH /users/:id/status`), unlock (`POST /users/:id/unlock`), reset MFA (`POST /users/:id/mfa/reset`)
-  - [ ] `AD-04` **[Default Admin Feature]** Audit log explorer (`GET /admin/audit-logs` — paginated filter by `actor_user_id`, `action`, `entity_type`, `entity_id`, `seller_id`, `company_id`, `request_id`, date range) + detail view (`GET /admin/audit-logs/:id`)
+  - [x] `AD-04` **[Default Admin Feature]** Audit log explorer (`GET /admin/audit-logs` — paginated filter by `actor_user_id`, `action`, `entity_type`, `entity_id`, `seller_id`, `company_id`, `request_id`, date range) + detail view (`GET /admin/audit-logs/:id`)
 
 ---
 
