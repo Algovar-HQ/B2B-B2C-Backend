@@ -80,14 +80,14 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **Prerequisites:** Step 2 (`AD-01`), Step 3 (`AD-04`)
 - **SQL Tables:** `platform_settings`, `audit_logs`
 - **Checklist:**
-  - [ ] **[Default Admin Feature]** List all settings (`GET /admin/settings`), get setting by key (`GET /admin/settings/:key`), upsert typed settings (`PUT /admin/settings/:key`, bulk `PATCH /admin/settings`) with Zod validation per key group:
+  - [x] **[Default Admin Feature]** List all settings (`GET /admin/settings`), get setting by key (`GET /admin/settings/:key`), upsert typed settings (`PUT /admin/settings/:key`, bulk `PATCH /admin/settings`) with Zod validation per key group:
     - `site.general` (platform name, support email, support phone, logo/branding URLs)
     - `site.localization` (default base currency, default locale, supported countries policy)
     - `commerce.checkout` (order auto-cancel unpaid TTL, default B2B quote validity days, guest/B2C limits)
     - `finance.settlement` (default commission rate, payout hold days / `available_at` offset, minimum payout threshold)
     - `security.policy` (max failed login attempts, lockout duration, require MFA for staff)
     - `system.maintenance` (maintenance mode flag & message)
-  - [ ] Audit log every setting mutation with `old_values` and `new_values`
+  - [x] Audit log every setting mutation with `old_values` and `new_values`
 
 ---
 

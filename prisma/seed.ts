@@ -53,14 +53,24 @@ async function main(): Promise<void> {
 
   try {
     const locales = [
-      { code: 'en', name: 'English', isActive: true },
-      { code: 'bn', name: 'Bengali', isActive: true },
+      { code: 'en', name: 'English', isActive: true, isDefault: true },
+      { code: 'bn', name: 'Bengali', isActive: true, isDefault: false },
     ];
     for (const loc of locales) {
       await prisma.locale.upsert({
         where: { code: loc.code },
         update: { name: loc.name, isActive: loc.isActive },
         create: loc,
+      });
+    }
+    const hasDefaultLocale = await prisma.locale.findFirst({
+      where: { isDefault: true },
+      select: { code: true },
+    });
+    if (!hasDefaultLocale) {
+      await prisma.locale.update({
+        where: { code: 'en' },
+        data: { isDefault: true, isActive: true },
       });
     }
 
@@ -441,6 +451,75 @@ async function main(): Promise<void> {
           isActive: docType.isActive,
         },
         create: docType,
+      });
+    }
+
+    const defaultPlatformSettings = [
+      {
+        key: 'site.general',
+        description: 'Platform branding, name, and support contact details',
+        value: {
+          platform_name: 'Global B2B & B2C Marketplace',
+          support_email: 'support@marketplace.local',
+          support_phone: '+1 555 010 0000',
+          logo_url: null,
+          favicon_url: null,
+        },
+      },
+      {
+        key: 'site.localization',
+        description: 'Default base currency, locale, and supported countries policy',
+        value: {
+          default_base_currency: 'USD',
+          default_locale: 'en',
+          supported_countries_policy: 'all',
+          supported_country_codes: [],
+        },
+      },
+      {
+        key: 'commerce.checkout',
+        description: 'Order unpaid auto-cancel TTL, B2B quote validity, and checkout limits',
+        value: {
+          unpaid_order_cancel_ttl_minutes: 60,
+          default_b2b_quote_validity_days: 14,
+          b2c_max_cart_items: 50,
+          guest_checkout_enabled: false,
+        },
+      },
+      {
+        key: 'finance.settlement',
+        description: 'Default commission rate, payout hold period, and minimum payout threshold',
+        value: {
+          default_commission_rate_pct: 5,
+          payout_hold_days: 7,
+          minimum_payout_threshold: 50,
+          settlement_currency_code: 'USD',
+        },
+      },
+      {
+        key: 'security.policy',
+        description: 'Login lockout thresholds and platform staff MFA policy',
+        value: {
+          max_failed_login_attempts: 5,
+          lockout_duration_minutes: 15,
+          require_mfa_for_staff: false,
+        },
+      },
+      {
+        key: 'system.maintenance',
+        description: 'Global maintenance mode toggle and public notice message',
+        value: {
+          maintenance_mode: false,
+          maintenance_message: 'Scheduled maintenance in progress. Please check back shortly.',
+        },
+      },
+    ];
+
+    for (const setting of defaultPlatformSettings) {
+      await prisma.platformSetting.upsert({
+        where: { key: setting.key },
+        update: {},
+        create: setting,
       });
     }
 

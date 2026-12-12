@@ -29,8 +29,8 @@
 | **Part 1 — Shared Platform Foundation** | [`implementation-plan.md`](./implementation-plan.md) | 12 | 6 | 0 | 6 |
 | **Part 2 — User & Wholesale Buyer (B2C & B2B)** | [`buyer-plan.md`](./buyer-plan.md) | 28 | 2 | 1 | 25 |
 | **Part 3 — Seller & Wholesaler Portal** | [`seller-plan.md`](./seller-plan.md) | 22 | 2 | 2 | 18 |
-| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 5 | 1 | 19 |
-| **Total** | — | **87** | **15** | **4** | **68** |
+| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 6 | 1 | 18 |
+| **Total** | — | **87** | **16** | **4** | **67** |
 
 ### Milestone Execution Progress (`M0` → `M15`)
 
@@ -152,7 +152,7 @@
 | `[ ]` | `AD-05` | `M1` | Admin Reference Data CRUD (Locales, Currencies, Countries, Country Regions, Units, Document Types) | `AD-01` | `locales`, `currencies`, `countries`, `country_regions`, `units`, `document_types` | `reference` + `documents` modules |
 | `[ ]` | `AD-06` | `M1` | Admin Exchange Rates Management & Base Currency Controls | `AD-05` | `exchange_rates`, `currencies` | `reference` / `fx` module |
 | `[ ]` | `AD-07` | `M1` | Admin Tax Categories, Tax Jurisdictions & Tax Rates Management | `AD-05` | `tax_categories`, `tax_jurisdictions`, `tax_rates` | `tax` module |
-| `[ ]` | `AD-08A` | `M1` | Admin Platform Settings & System Configuration CRUD (`[Default Admin Feature]`) | `AD-01`, `AD-04` | `platform_settings`, `audit_logs` | New `settings` module |
+| `[x]` | `AD-08A` | `M1` | Admin Platform Settings & System Configuration CRUD (`[Default Admin Feature]`) | `AD-01`, `AD-04` | `platform_settings`, `audit_logs` | `src/modules/admin/` (`AdminSettingsController`, `AdminSettingsService`) |
 | `[ ]` | `AD-08B` | `M1` / `M2` | Admin Entity Translations & Notification Templates CRUD | `AD-05` | `translations`, `notification_templates` | `translations` + `notifications` |
 | `[ ]` | `AD-09` | `M3` | Admin Category Tree & Category-Attribute Schema Management | `AD-07` | `categories`, `category_attributes` | `catalog` module |
 | `[ ]` | `AD-10` | `M3` | Admin Brands, Attributes & Attribute Options Management | `AD-05` | `brands`, `attributes`, `attribute_options` | `catalog` module |
