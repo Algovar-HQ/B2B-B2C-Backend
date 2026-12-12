@@ -243,10 +243,11 @@ model Role {
 }
 
 model Permission {
-  id          BigInt   @id @default(autoincrement())
-  code        String   @unique
-  description String
-  createdAt   DateTime @default(now()) @map("created_at")
+  id            BigInt   @id @default(autoincrement())
+  code          String   @unique
+  description   String
+  allowedScopes String[] @default(["platform"]) @map("allowed_scopes")
+  createdAt     DateTime @default(now()) @map("created_at")
 
   rolePermissions RolePermission[]
 

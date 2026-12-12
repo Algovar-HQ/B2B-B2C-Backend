@@ -61,7 +61,7 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **SQL Tables:** `platform_staff`, `invitations`, `roles`, `permissions`, `role_permissions`
 - **Checklist:**
   - [x] `AD-01` Invite, preview, onboard, revoke, list, update role/status, and remove platform staff (`src/modules/platform-staff/`)
-  - [ ] `AD-01B` **[Default Admin Feature]** List all permissions (`GET /admin/permissions`) and list/create/update/delete custom platform roles & assign permissions (`GET/POST/PATCH/DELETE /admin/roles`, `PUT /admin/roles/:id/permissions` — protecting `is_system = true` roles from deletion)
+  - [x] `AD-01B` **[Default Admin Feature]** List all permissions (`GET /admin/permissions`) and list/create/update/delete custom platform roles & assign permissions (`GET/POST/PATCH/DELETE /admin/roles`, `PUT /admin/roles/:id/permissions` — protecting `is_system = true` roles from deletion)
 
 ---
 

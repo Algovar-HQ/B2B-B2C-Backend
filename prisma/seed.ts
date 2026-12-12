@@ -32,7 +32,9 @@ function getCurrencyMinorUnit(code: string): number {
   return 2;
 }
 
-function getPrimaryPhoneCode(idd: { root?: string; suffixes?: string[] } | undefined): string | null {
+function getPrimaryPhoneCode(
+  idd: { root?: string; suffixes?: string[] } | undefined,
+): string | null {
   if (!idd?.root) return null;
   if (idd.root === '+1') return '+1';
   const suffix = idd.suffixes && idd.suffixes.length === 1 ? idd.suffixes[0] : '';
@@ -105,8 +107,7 @@ async function main(): Promise<void> {
       const code = country.cca2?.trim().toUpperCase();
       if (!code || !/^[A-Z]{2}$/.test(code)) continue;
       const currencyCodes = Object.keys(country.currencies ?? {}).map((c) => c.toUpperCase());
-      const defaultCurrencyCode =
-        currencyCodes.find((c) => currencyMap.has(c)) ?? 'USD';
+      const defaultCurrencyCode = currencyCodes.find((c) => currencyMap.has(c)) ?? 'USD';
 
       await prisma.country.upsert({
         where: { code },
@@ -129,27 +130,90 @@ async function main(): Promise<void> {
     }
 
     const permissions = [
-      { code: 'users:read', description: 'Read user profiles and user lists' },
-      { code: 'users:write', description: 'Manage user accounts and role assignments' },
-      { code: 'roles:read', description: 'Read roles and permissions' },
-      { code: 'roles:write', description: 'Manage roles and permissions' },
-      { code: 'company:read', description: 'Read company profile details' },
-      { code: 'company:write', description: 'Manage company profile and verification' },
-      { code: 'po:create', description: 'Create B2B purchase orders' },
-      { code: 'rfq:create', description: 'Create B2B requests for quotation' },
-      { code: 'seller:read', description: 'Read seller store details, KYC, and members' },
-      { code: 'seller:write', description: 'Manage seller store profile, KYC, and policies' },
-      { code: 'seller_members:write', description: 'Manage seller store team members and roles' },
-      { code: 'seller_invitations:write', description: 'Send and revoke seller invitations' },
-      { code: 'seller_payouts:write', description: 'Manage seller payout methods' },
-      { code: 'listings:write', description: 'Create and manage B2B/B2C product listings' },
-      { code: 'seller_orders:write', description: 'Manage incoming B2B/B2C seller orders' },
+      {
+        code: 'users:read',
+        description: 'Read user profiles and user lists',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'users:write',
+        description: 'Manage user accounts and role assignments',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'roles:read',
+        description: 'Read roles and permissions',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'roles:write',
+        description: 'Manage roles and permissions',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'company:read',
+        description: 'Read company profile details',
+        allowedScopes: ['platform', 'company'],
+      },
+      {
+        code: 'company:write',
+        description: 'Manage company profile and verification',
+        allowedScopes: ['platform', 'company'],
+      },
+      {
+        code: 'po:create',
+        description: 'Create B2B purchase orders',
+        allowedScopes: ['company'],
+      },
+      {
+        code: 'rfq:create',
+        description: 'Create B2B requests for quotation',
+        allowedScopes: ['company'],
+      },
+      {
+        code: 'seller:read',
+        description: 'Read seller store details, KYC, and members',
+        allowedScopes: ['platform', 'seller'],
+      },
+      {
+        code: 'seller:write',
+        description: 'Manage seller store profile, KYC, and policies',
+        allowedScopes: ['platform', 'seller'],
+      },
+      {
+        code: 'seller_members:write',
+        description: 'Manage seller store team members and roles',
+        allowedScopes: ['seller'],
+      },
+      {
+        code: 'seller_invitations:write',
+        description: 'Send and revoke seller invitations',
+        allowedScopes: ['seller'],
+      },
+      {
+        code: 'seller_payouts:write',
+        description: 'Manage seller payout methods',
+        allowedScopes: ['seller'],
+      },
+      {
+        code: 'listings:write',
+        description: 'Create and manage B2B/B2C product listings',
+        allowedScopes: ['seller'],
+      },
+      {
+        code: 'seller_orders:write',
+        description: 'Manage incoming B2B/B2C seller orders',
+        allowedScopes: ['seller'],
+      },
     ];
 
     for (const perm of permissions) {
       await prisma.permission.upsert({
         where: { code: perm.code },
-        update: { description: perm.description },
+        update: {
+          description: perm.description,
+          allowedScopes: perm.allowedScopes,
+        },
         create: perm,
       });
     }
