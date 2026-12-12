@@ -3,6 +3,41 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { Pool } from 'pg';
+import worldCountries from 'world-countries';
+
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  'BIF',
+  'CLP',
+  'DJF',
+  'GNF',
+  'ISK',
+  'JPY',
+  'KMF',
+  'KRW',
+  'PYG',
+  'RWF',
+  'UGX',
+  'VND',
+  'VUV',
+  'XAF',
+  'XOF',
+  'XPF',
+]);
+
+const THREE_DECIMAL_CURRENCIES = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
+
+function getCurrencyMinorUnit(code: string): number {
+  if (ZERO_DECIMAL_CURRENCIES.has(code)) return 0;
+  if (THREE_DECIMAL_CURRENCIES.has(code)) return 3;
+  return 2;
+}
+
+function getPrimaryPhoneCode(idd: { root?: string; suffixes?: string[] } | undefined): string | null {
+  if (!idd?.root) return null;
+  if (idd.root === '+1') return '+1';
+  const suffix = idd.suffixes && idd.suffixes.length === 1 ? idd.suffixes[0] : '';
+  return `${idd.root}${suffix}`;
+}
 
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
@@ -27,11 +62,33 @@ async function main(): Promise<void> {
       });
     }
 
-    const currencies = [
-      { code: 'BDT', name: 'Bangladeshi Taka', symbol: '৳', minorUnit: 2, isBase: true },
-      { code: 'USD', name: 'US Dollar', symbol: '$', minorUnit: 2, isBase: false },
-    ];
-    for (const curr of currencies) {
+    const currencyMap = new Map<
+      string,
+      { code: string; name: string; symbol: string; minorUnit: number; isBase: boolean }
+    >();
+    currencyMap.set('USD', {
+      code: 'USD',
+      name: 'US Dollar',
+      symbol: '$',
+      minorUnit: 2,
+      isBase: true,
+    });
+
+    for (const country of worldCountries) {
+      for (const [rawCode, info] of Object.entries(country.currencies ?? {})) {
+        const code = rawCode.trim().toUpperCase();
+        if (!/^[A-Z]{3}$/.test(code) || currencyMap.has(code)) continue;
+        currencyMap.set(code, {
+          code,
+          name: info.name || code,
+          symbol: info.symbol || code,
+          minorUnit: getCurrencyMinorUnit(code),
+          isBase: false,
+        });
+      }
+    }
+
+    for (const curr of currencyMap.values()) {
       await prisma.currency.upsert({
         where: { code: curr.code },
         update: {
@@ -44,32 +101,30 @@ async function main(): Promise<void> {
       });
     }
 
-    const countries = [
-      {
-        code: 'BD',
-        name: 'Bangladesh',
-        defaultCurrencyCode: 'BDT',
-        defaultLocale: 'en',
-        phoneCode: '+880',
-      },
-      {
-        code: 'US',
-        name: 'United States',
-        defaultCurrencyCode: 'USD',
-        defaultLocale: 'en',
-        phoneCode: '+1',
-      },
-    ];
-    for (const country of countries) {
+    for (const country of worldCountries) {
+      const code = country.cca2?.trim().toUpperCase();
+      if (!code || !/^[A-Z]{2}$/.test(code)) continue;
+      const currencyCodes = Object.keys(country.currencies ?? {}).map((c) => c.toUpperCase());
+      const defaultCurrencyCode =
+        currencyCodes.find((c) => currencyMap.has(c)) ?? 'USD';
+
       await prisma.country.upsert({
-        where: { code: country.code },
+        where: { code },
         update: {
-          name: country.name,
-          defaultCurrencyCode: country.defaultCurrencyCode,
-          defaultLocale: country.defaultLocale,
-          phoneCode: country.phoneCode,
+          name: country.name.common,
+          defaultCurrencyCode,
+          defaultLocale: 'en',
+          phoneCode: getPrimaryPhoneCode(country.idd),
+          isActive: true,
         },
-        create: country,
+        create: {
+          code,
+          name: country.name.common,
+          defaultCurrencyCode,
+          defaultLocale: 'en',
+          phoneCode: getPrimaryPhoneCode(country.idd),
+          isActive: true,
+        },
       });
     }
 
