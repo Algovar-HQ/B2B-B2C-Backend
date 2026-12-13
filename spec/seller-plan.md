@@ -80,10 +80,10 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **SQL Tables:** `products`, `product_variants`, `product_attribute_values`, `product_media`, `documents`
 - **Why Before Listings:** A seller can only create a storefront `listing` against an existing, approved master `product` and its `product_variants`.
 - **Checklist:**
-  - [ ] Submit new master product proposal (`POST /sellers/:id/products` — validates `category_id`, required `category_attributes`, `brand_id`, `tax_category_id`, `product_variants`, `product_attribute_values`, `product_media`)
-  - [ ] Attach customs & origin metadata per variant (`hs_code`, `country_of_origin_code`, `customs_value`, `customs_currency_code`, `weight_grams`, `barcode`)
-  - [ ] Upload product compliance/certificate documents (`documents.product_id` via `DocumentsModule`)
-  - [ ] List & update pending/rejected seller-submitted products (`GET/PATCH /sellers/:id/products`) before Admin approval (`AD-11`)
+  - [x] Submit new master product proposal (`POST /sellers/:id/products` — validates `category_id`, required `category_attributes`, `brand_id`, `tax_category_id`, `product_variants`, `product_attribute_values`, `product_media`)
+  - [x] Attach customs & origin metadata per variant (`hs_code`, `country_of_origin_code`, `customs_value`, `customs_currency_code`, `weight_grams`, `barcode`)
+  - [x] Upload product compliance/certificate documents (`documents.product_id` via `DocumentsModule`)
+  - [x] List & update pending/rejected seller-submitted products (`GET/PATCH /sellers/:id/products`) before Admin approval (`AD-11`)
 
 ---
 

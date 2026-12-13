@@ -7,6 +7,11 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { SellerMemberGuard } from './guards/seller-member.guard';
 import { SellerMasterDataController } from './seller-master-data.controller';
 import { SellerMasterDataService } from './seller-master-data.service';
+import {
+  SellerProductMediaStreamController,
+  SellerProductsController,
+} from './seller-products.controller';
+import { SellerProductsService } from './seller-products.service';
 import { SellersController } from './sellers.controller';
 import { SellersService } from './sellers.service';
 
@@ -25,8 +30,13 @@ import { SellersService } from './sellers.service';
       }),
     }),
   ],
-  controllers: [SellersController, SellerMasterDataController],
-  providers: [SellersService, SellerMasterDataService, SellerMemberGuard],
-  exports: [SellersService, SellerMasterDataService, SellerMemberGuard],
+  controllers: [
+    SellersController,
+    SellerMasterDataController,
+    SellerProductsController,
+    SellerProductMediaStreamController,
+  ],
+  providers: [SellersService, SellerMasterDataService, SellerProductsService, SellerMemberGuard],
+  exports: [SellersService, SellerMasterDataService, SellerProductsService, SellerMemberGuard],
 })
 export class SellersModule {}
