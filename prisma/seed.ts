@@ -1032,6 +1032,393 @@ async function main(): Promise<void> {
         create: tpl,
       });
     }
+
+    // Baseline Global Carriers, Shipping Zones, Methods & Rates (Step 11)
+    const carrierConfigs = [
+      {
+        code: 'dhl_express',
+        name: 'DHL Express',
+        trackingUrlTemplate:
+          'https://www.dhl.com/global-en/home/tracking.html?tracking-id={tracking_number}',
+        isActive: true,
+      },
+      {
+        code: 'fedex',
+        name: 'FedEx',
+        trackingUrlTemplate: 'https://www.fedex.com/fedextrack/?trknbr={tracking_number}',
+        isActive: true,
+      },
+      {
+        code: 'ups',
+        name: 'UPS',
+        trackingUrlTemplate: 'https://www.ups.com/track?tracknum={tracking_number}',
+        isActive: true,
+      },
+      {
+        code: 'aramex',
+        name: 'Aramex',
+        trackingUrlTemplate:
+          'https://www.aramex.com/track/results?ShipmentNumber={tracking_number}',
+        isActive: true,
+      },
+      {
+        code: 'local_fleet',
+        name: 'Platform Local Fleet',
+        trackingUrlTemplate: null,
+        isActive: true,
+      },
+    ];
+
+    const carriersByCode = new Map<string, bigint>();
+    for (const c of carrierConfigs) {
+      const carrier = await prisma.carrier.upsert({
+        where: { code: c.code },
+        update: {},
+        create: c,
+      });
+      carriersByCode.set(c.code, carrier.id);
+    }
+
+    const existingCountries = await prisma.country.findMany({
+      where: { code: { in: ['US', 'CA', 'MX', 'DE', 'GB', 'FR', 'NL', 'AE', 'SA', 'SG', 'BD'] } },
+      select: { code: true },
+    });
+    const validCountryCodes = new Set(existingCountries.map((c) => c.code));
+
+    const zoneConfigs = [
+      { name: 'North America', countryCode: 'US', areas: ['US', 'CA', 'MX'] },
+      { name: 'Europe', countryCode: 'DE', areas: ['DE', 'GB', 'FR', 'NL'] },
+      { name: 'Middle East & Asia', countryCode: 'AE', areas: ['AE', 'SA', 'SG', 'BD'] },
+    ];
+
+    const zonesByName = new Map<string, bigint>();
+    for (const z of zoneConfigs) {
+      let zone = await prisma.shippingZone.findFirst({ where: { name: z.name } });
+      if (!zone) {
+        const primaryCountry = validCountryCodes.has(z.countryCode) ? z.countryCode : null;
+        zone = await prisma.shippingZone.create({
+          data: {
+            name: z.name,
+            countryCode: primaryCountry,
+            isActive: true,
+          },
+        });
+      }
+      zonesByName.set(z.name, zone.id);
+
+      const areaCount = await prisma.shippingZoneArea.count({ where: { zoneId: zone.id } });
+      if (areaCount === 0) {
+        const areaRows = z.areas
+          .filter((code) => validCountryCodes.has(code))
+          .map((code) => ({ zoneId: zone.id, countryCode: code }));
+        if (areaRows.length > 0) {
+          await prisma.shippingZoneArea.createMany({ data: areaRows });
+        }
+      }
+    }
+
+    const methodConfigs = [
+      {
+        name: 'DHL International Express',
+        carrierCode: 'dhl_express',
+        type: 'courier',
+        supportsCod: false,
+        countries: ['US', 'GB', 'DE', 'AE', 'SG'],
+      },
+      {
+        name: 'FedEx Priority Freight',
+        carrierCode: 'fedex',
+        type: 'freight',
+        supportsCod: false,
+        countries: ['US', 'CA', 'DE', 'GB'],
+      },
+      {
+        name: 'UPS Ground Standard',
+        carrierCode: 'ups',
+        type: 'courier',
+        supportsCod: true,
+        countries: ['US', 'CA'],
+      },
+      {
+        name: 'Aramex Regional Courier',
+        carrierCode: 'aramex',
+        type: 'courier',
+        supportsCod: true,
+        countries: ['AE', 'SA', 'BD'],
+      },
+    ];
+
+    const methodsByName = new Map<string, bigint>();
+    for (const m of methodConfigs) {
+      let method = await prisma.shippingMethod.findFirst({
+        where: { name: m.name, sellerId: null },
+      });
+      if (!method) {
+        method = await prisma.shippingMethod.create({
+          data: {
+            sellerId: null,
+            carrierId: carriersByCode.get(m.carrierCode) ?? null,
+            name: m.name,
+            type: m.type,
+            supportsCod: m.supportsCod,
+            isActive: true,
+          },
+        });
+      }
+      methodsByName.set(m.name, method.id);
+
+      for (const code of m.countries.filter((c) => validCountryCodes.has(c))) {
+        await prisma.shippingMethodCountry.upsert({
+          where: {
+            shippingMethodId_countryCode: {
+              shippingMethodId: method.id,
+              countryCode: code,
+            },
+          },
+          update: {},
+          create: {
+            shippingMethodId: method.id,
+            countryCode: code,
+            isActive: true,
+          },
+        });
+      }
+    }
+
+    const usdCurrency = await prisma.currency.findUnique({ where: { code: 'USD' } });
+    if (usdCurrency) {
+      const rateConfigs = [
+        {
+          methodName: 'DHL International Express',
+          zoneName: 'North America',
+          baseFee: '18.0000',
+          feePerKg: '4.5000',
+          freeShippingMinAmount: '250.0000',
+          minDays: 2,
+          maxDays: 4,
+        },
+        {
+          methodName: 'DHL International Express',
+          zoneName: 'Europe',
+          baseFee: '22.0000',
+          feePerKg: '5.0000',
+          freeShippingMinAmount: '300.0000',
+          minDays: 2,
+          maxDays: 5,
+        },
+        {
+          methodName: 'DHL International Express',
+          zoneName: 'Middle East & Asia',
+          baseFee: '20.0000',
+          feePerKg: '4.0000',
+          freeShippingMinAmount: '250.0000',
+          minDays: 2,
+          maxDays: 4,
+        },
+        {
+          methodName: 'FedEx Priority Freight',
+          zoneName: 'North America',
+          baseFee: '45.0000',
+          feePerKg: '2.5000',
+          freeShippingMinAmount: '1000.0000',
+          minDays: 3,
+          maxDays: 6,
+        },
+        {
+          methodName: 'UPS Ground Standard',
+          zoneName: 'North America',
+          baseFee: '9.5000',
+          feePerKg: '1.2500',
+          freeShippingMinAmount: '100.0000',
+          minDays: 3,
+          maxDays: 7,
+        },
+        {
+          methodName: 'Aramex Regional Courier',
+          zoneName: 'Middle East & Asia',
+          baseFee: '12.0000',
+          feePerKg: '2.0000',
+          freeShippingMinAmount: '150.0000',
+          minDays: 2,
+          maxDays: 5,
+        },
+      ];
+
+      for (const r of rateConfigs) {
+        const shippingMethodId = methodsByName.get(r.methodName);
+        const zoneId = zonesByName.get(r.zoneName);
+        if (!shippingMethodId || !zoneId) continue;
+
+        await prisma.shippingRate.upsert({
+          where: { shippingMethodId_zoneId: { shippingMethodId, zoneId } },
+          update: {},
+          create: {
+            shippingMethodId,
+            zoneId,
+            currencyCode: 'USD',
+            baseFee: r.baseFee,
+            feePerKg: r.feePerKg,
+            freeShippingMinAmount: r.freeShippingMinAmount,
+            minDays: r.minDays,
+            maxDays: r.maxDays,
+          },
+        });
+      }
+    }
+
+    // Baseline Sample Moderation Data: Listings, Q&A & Reviews (Step 10)
+    const standardTax = await prisma.taxCategory.findUnique({ where: { code: 'standard' } });
+    const firstSeller = await prisma.seller.findFirst({ orderBy: { id: 'asc' } });
+    const firstUser = await prisma.user.findFirst({ orderBy: { id: 'asc' } });
+    const apexBrand = await prisma.brand.findUnique({ where: { slug: 'apex-industrial' } });
+    const industrialCat = await prisma.category.findUnique({
+      where: { slug: 'industrial-electronics' },
+    });
+    const apparelCat = await prisma.category.findUnique({
+      where: { slug: 'apparel-textiles' },
+    });
+
+    if (standardTax && firstSeller && firstUser) {
+      const sampleProducts = [
+        {
+          slug: 'industrial-plc-controller-x200',
+          name: 'Industrial PLC Controller X200',
+          description: 'DIN-rail programmable logic controller for factory automation.',
+          categoryId: industrialCat?.id ?? electronics.id,
+          brandId: apexBrand?.id ?? null,
+          listingStatus: 'pending',
+          sellsB2c: false,
+          sellsB2b: true,
+          dispatchDays: 2,
+          warrantyMonths: 24,
+        },
+        {
+          slug: 'smart-warehouse-barcode-scanner',
+          name: 'Smart Warehouse Barcode Scanner',
+          description: 'Long-range 2D wireless barcode scanner with charging cradle.',
+          categoryId: electronics.id,
+          brandId: apexBrand?.id ?? null,
+          listingStatus: 'approved',
+          sellsB2c: true,
+          sellsB2b: true,
+          dispatchDays: 1,
+          warrantyMonths: 12,
+        },
+        {
+          slug: 'heavy-duty-cotton-workwear-jacket',
+          name: 'Heavy-Duty Cotton Workwear Jacket',
+          description: 'Reinforced ripstop cotton work jacket for industrial teams.',
+          categoryId: apparelCat?.id ?? electronics.id,
+          brandId: null,
+          listingStatus: 'rejected',
+          sellsB2c: true,
+          sellsB2b: false,
+          dispatchDays: 3,
+          warrantyMonths: null,
+        },
+      ];
+
+      const seededListings: Array<{ id: bigint; productId: bigint }> = [];
+      for (const sp of sampleProducts) {
+        const product = await prisma.product.upsert({
+          where: { slug: sp.slug },
+          update: {},
+          create: {
+            categoryId: sp.categoryId,
+            brandId: sp.brandId,
+            taxCategoryId: standardTax.id,
+            name: sp.name,
+            slug: sp.slug,
+            description: sp.description,
+            status: 'approved',
+            submittedBySellerId: firstSeller.id,
+          },
+        });
+
+        const listing = await prisma.listing.upsert({
+          where: {
+            sellerId_productId: {
+              sellerId: firstSeller.id,
+              productId: product.id,
+            },
+          },
+          update: {},
+          create: {
+            sellerId: firstSeller.id,
+            productId: product.id,
+            sellsB2c: sp.sellsB2c,
+            sellsB2b: sp.sellsB2b,
+            visibility: 'public',
+            status: sp.listingStatus,
+            dispatchDays: sp.dispatchDays,
+            warrantyMonths: sp.warrantyMonths,
+            originCountry: validCountryCodes.has('US') ? 'US' : null,
+            reviewNote:
+              sp.listingStatus === 'rejected'
+                ? 'Please provide clearer compliance documentation and product images.'
+                : null,
+          },
+        });
+        seededListings.push({ id: listing.id, productId: product.id });
+      }
+
+      if (seededListings.length >= 2) {
+        const qCount = await prisma.productQuestion.count();
+        if (qCount === 0) {
+          await prisma.productQuestion.createMany({
+            data: [
+              {
+                listingId: seededListings[1].id,
+                userId: firstUser.id,
+                question: 'Does this scanner support DataMatrix and QR codes on curved metal labels?',
+                answer: 'Yes, it reads 1D, QR, and DataMatrix codes up to 45cm away.',
+                answeredByUserId: firstUser.id,
+                answeredAt: new Date(),
+                status: 'published',
+              },
+              {
+                listingId: seededListings[0].id,
+                userId: firstUser.id,
+                question: 'What is the minimum order quantity (MOQ) for B2B wholesale pricing?',
+                status: 'published',
+              },
+            ],
+          });
+        }
+
+        await prisma.review.upsert({
+          where: { orderItemId: BigInt(900001) },
+          update: {},
+          create: {
+            orderItemId: BigInt(900001),
+            userId: firstUser.id,
+            productId: seededListings[1].productId,
+            sellerId: firstSeller.id,
+            rating: 5,
+            sellerRating: 5,
+            title: 'Fast scanning and solid build quality',
+            body: 'Deployed 20 units across our fulfillment warehouse. Battery easily lasts a full shift.',
+            status: 'pending',
+          },
+        });
+
+        await prisma.review.upsert({
+          where: { orderItemId: BigInt(900002) },
+          update: {},
+          create: {
+            orderItemId: BigInt(900002),
+            userId: firstUser.id,
+            productId: seededListings[0].productId,
+            sellerId: firstSeller.id,
+            rating: 4,
+            sellerRating: 5,
+            title: 'Reliable PLC unit',
+            body: 'Works cleanly with Modbus TCP out of the box.',
+            status: 'approved',
+          },
+        });
+      }
+    }
   } finally {
     await prisma.$disconnect();
     await pool.end();
