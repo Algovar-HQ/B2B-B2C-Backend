@@ -147,7 +147,7 @@
 | `[x]` | `AD-01` | `M0` | Platform Staff Invitations, Onboarding, Staff List, Role & Status Management | `AD-00` | `platform_staff`, `invitations`, `roles` | `src/modules/platform-staff/` |
 | `[x]` | `AD-01B` | `M0` | Admin RBAC Roles & Permissions Matrix CRUD (`[Default Admin Feature]`) | `AD-01` | `roles`, `permissions`, `role_permissions` | `src/modules/admin/` (`AdminRolesController`, `AdminRolesService`) |
 | `[x]` | `AD-02` | `M0` | Admin User Management (Search/Filter, Status Toggle, Role Assignment, Unlock, MFA Reset) | `AD-01`, `SH-02` | `users`, `user_roles`, `user_sessions` | `src/modules/users/` |
-| `[~]` | `AD-03` | `M0` | Company KYB Verification, Seller KYC Verification & Document Approval Queue | `AD-01`, `SH-06`, `BY-03`, `SL-01` | `companies`, `sellers`, `seller_verifications`, `documents` | Verify endpoints done; unified pending-queue listing endpoints pending |
+| `[x]` | `AD-03` | `M0` | Company KYB Verification, Seller KYC Verification & Document Approval Queue | `AD-01`, `SH-06`, `BY-03`, `SL-01` | `companies`, `sellers`, `seller_verifications`, `documents` | `src/modules/admin/` (`AdminVerificationsController`) + `companies/`, `sellers/`, `documents/` |
 | `[x]` | `AD-04` | `M0` | Admin Audit Log Explorer & Filtering API (`[Default Admin Feature]`) | `AD-01`, `SH-04` | `audit_logs` | `src/modules/audit/` (`AuditLogsController`, `AuditLogService`) |
 | `[x]` | `AD-05` | `M1` | Admin Reference Data CRUD (Locales, Currencies, Countries, Country Regions, Units, Document Types) | `AD-01` | `locales`, `currencies`, `countries`, `country_regions`, `units`, `document_types` | `src/modules/admin/` (`AdminLocalesController`, `AdminReferenceController`) |
 | `[x]` | `AD-06` | `M1` | Admin Exchange Rates Management & Base Currency Controls | `AD-05` | `exchange_rates`, `currencies` | `src/modules/admin/` (`AdminFxTaxController`, `AdminFxTaxService`) |
@@ -157,7 +157,7 @@
 | `[ ]` | `AD-09` | `M3` | Admin Category Tree & Category-Attribute Schema Management | `AD-07` | `categories`, `category_attributes` | `catalog` module |
 | `[ ]` | `AD-10` | `M3` | Admin Brands, Attributes & Attribute Options Management | `AD-05` | `brands`, `attributes`, `attribute_options` | `catalog` module |
 | `[ ]` | `AD-11` | `M3` | Admin Master Product Catalog CRUD & Seller Product Approval Queue | `AD-09`, `AD-10`, `SL-07` | `products`, `product_variants`, `product_attribute_values`, `product_media`, `documents` | `catalog` module |
-| `[ ]` | `AD-12A` | `M2` | Admin Country Tax Registrations Verification Queue | `AD-05`, `BY-05`, `SL-05` | `tax_registrations` | `tax` module |
+| `[x]` | `AD-12A` | `M2` | Admin Country Tax Registrations Verification Queue | `AD-05`, `BY-05`, `SL-05` | `tax_registrations` | `src/modules/admin/` (`AdminVerificationsController`, `AdminVerificationsService`) |
 | `[ ]` | `AD-12B` | `M5` / `M8` | Admin Moderation: Seller Listings, Product Q&A & Reviews | `AD-11`, `SL-08`, `BY-14`, `BY-21` | `listings`, `product_questions`, `reviews` | `listings/` + `engagement/` |
 | `[ ]` | `AD-13` | `M6` | Admin Carriers, Shipping Zones, Zone Areas & Platform Shipping Methods/Rates | `AD-05` | `carriers`, `shipping_zones`, `shipping_zone_areas`, `shipping_methods`, `shipping_method_countries`, `shipping_rates` | `shipping` module |
 | `[ ]` | `AD-14` | `M7` | Admin Platform-Wide Promotions & Coupon Management | `AD-05`, `AD-11` | `promotions`, `promotion_targets` | `promotions` module |

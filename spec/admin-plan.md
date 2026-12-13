@@ -136,8 +136,8 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
   - [x] `AD-03` Approve/reject company KYB (`PATCH /companies/:id/verify`)
   - [x] `AD-03` Approve/reject seller KYC (`PATCH /sellers/:id/verify`, `GET /sellers/:id/verifications`)
   - [x] `AD-03` List & approve/reject uploaded documents (`GET /documents`, `PATCH /documents/:id/review`)
-  - [ ] `AD-03` **[Default Admin Feature]** Unified Admin verification queue listing (`GET /admin/companies?verification_status=pending`, `GET /admin/sellers?verification_status=pending`) for backoffice tables
-  - [ ] `AD-12A` Verify/reject company & seller country `tax_registrations` (`GET /admin/tax-registrations`, `PATCH /admin/tax-registrations/:id/verify`)
+  - [x] `AD-03` **[Default Admin Feature]** Unified Admin verification queue listing (`GET /admin/companies?verification_status=pending`, `GET /admin/sellers?verification_status=pending`) for backoffice tables
+  - [x] `AD-12A` Verify/reject company & seller country `tax_registrations` (`GET /admin/tax-registrations`, `PATCH /admin/tax-registrations/:id/verify`)
 
 ---
 

@@ -735,6 +735,25 @@ async function main(): Promise<void> {
             status: 'active',
           },
         });
+
+        await tx.taxRegistration.upsert({
+          where: {
+            countryCode_taxType_taxId: {
+              countryCode: 'BD',
+              taxType: 'VAT',
+              taxId: 'BD-VAT-100200',
+            },
+          },
+          update: {},
+          create: {
+            sellerId: seller.id,
+            countryCode: 'BD',
+            taxType: 'VAT',
+            taxId: 'BD-VAT-100200',
+            isPrimary: true,
+            status: 'pending',
+          },
+        });
       });
 
       console.log(`Bootstrapped seller_owner account for ${seedSellerEmail}.`);

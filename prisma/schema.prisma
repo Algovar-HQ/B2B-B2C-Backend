@@ -64,6 +64,7 @@ model Country {
   regions              CountryRegion[]
   taxJurisdictions     TaxJurisdiction[]
   taxRates             TaxRate[]
+  taxRegistrations     TaxRegistration[]
 
   @@map("countries")
 }
@@ -149,6 +150,7 @@ model User {
   ownedDocuments               Document[]           @relation("DocumentOwner")
   reviewedDocuments            Document[]           @relation("DocumentReviewer")
   uploadedDocuments            Document[]           @relation("DocumentUploader")
+  verifiedTaxRegistrations     TaxRegistration[]    @relation("TaxRegistrationVerifier")
 
   @@map("users")
 }
@@ -358,6 +360,7 @@ model Company {
   createdBy        User       @relation("CompanyCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   verifiedBy       User?      @relation("CompanyVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   documents        Document[]
+  taxRegistrations TaxRegistration[]
   auditLogs        AuditLog[]
 
   @@index([verificationStatus])
@@ -436,6 +439,7 @@ model Seller {
   policies            SellerPolicy[]
   invitations         Invitation[]
   documents           Document[]
+  taxRegistrations    TaxRegistration[]
   auditLogs           AuditLog[]
 
   @@index([verificationStatus])
@@ -680,4 +684,32 @@ model TaxRate {
   @@index([taxCategoryId])
   @@index([jurisdictionId, countryCode])
   @@map("tax_rates")
+}
+
+model TaxRegistration {
+  id               BigInt    @id @default(autoincrement())
+  companyId        BigInt?   @map("company_id")
+  sellerId         BigInt?   @map("seller_id")
+  countryCode      String    @map("country_code")
+  taxType          String    @default("VAT") @map("tax_type")
+  taxId            String    @map("tax_id")
+  isPrimary        Boolean   @default(false) @map("is_primary")
+  status           String    @default("pending")
+  rejectionReason  String?   @map("rejection_reason")
+  verifiedAt       DateTime? @map("verified_at") @db.Timestamptz(6)
+  verifiedByUserId BigInt?   @map("verified_by_user_id")
+  expiresOn        DateTime? @map("expires_on") @db.Date
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company? @relation(fields: [companyId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  seller     Seller?  @relation(fields: [sellerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  country    Country  @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  verifiedBy User?    @relation("TaxRegistrationVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([countryCode, taxType, taxId])
+  @@index([companyId])
+  @@index([sellerId])
+  @@index([status])
+  @@map("tax_registrations")
 }

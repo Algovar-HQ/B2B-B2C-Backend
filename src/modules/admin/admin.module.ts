@@ -14,6 +14,8 @@ import { AdminRolesController } from './admin-roles.controller';
 import { AdminRolesService } from './admin-roles.service';
 import { AdminSettingsController } from './admin-settings.controller';
 import { AdminSettingsService } from './admin-settings.service';
+import { AdminVerificationsController } from './admin-verifications.controller';
+import { AdminVerificationsService } from './admin-verifications.service';
 import { PlatformStaffGuard } from './guards/platform-staff.guard';
 
 @Module({
@@ -33,6 +35,7 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminLocalesController,
     AdminReferenceController,
     AdminFxTaxController,
+    AdminVerificationsController,
   ],
   providers: [
     AdminProfileService,
@@ -41,6 +44,7 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminLocalesService,
     AdminReferenceService,
     AdminFxTaxService,
+    AdminVerificationsService,
     PlatformStaffGuard,
   ],
   exports: [
@@ -50,6 +54,7 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminLocalesService,
     AdminReferenceService,
     AdminFxTaxService,
+    AdminVerificationsService,
     PlatformStaffGuard,
   ],
 })
