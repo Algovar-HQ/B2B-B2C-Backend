@@ -56,15 +56,12 @@ export const createSellerSchema = z.object({
   city: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(80).optional()),
   region: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(80).optional()),
   postal_code: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(20).optional()),
-  country_code: z.preprocess(
+  country_code: z.preprocess(emptyToUndefined, z.string().trim().toUpperCase().length(2)),
+  default_currency_code: z.preprocess(emptyToUndefined, z.string().trim().toUpperCase().length(3)),
+  default_locale: z.preprocess(
     emptyToUndefined,
-    z.string().trim().toUpperCase().length(2).default('BD'),
+    z.string().trim().toLowerCase().min(2).max(16).optional(),
   ),
-  default_currency_code: z.preprocess(
-    emptyToUndefined,
-    z.string().trim().toUpperCase().length(3).default('BDT'),
-  ),
-  default_locale: z.preprocess(emptyToUndefined, z.enum(['en', 'bn']).optional()),
   timezone: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(64).optional()),
   logo_url: z.preprocess(emptyToUndefined, z.url().optional()),
   banner_url: z.preprocess(emptyToUndefined, z.url().optional()),
@@ -72,7 +69,7 @@ export const createSellerSchema = z.object({
   b2b_min_order_value: z.preprocess(emptyToUndefined, decimalStringSchema.default('0.00')),
   b2b_min_order_currency_code: z.preprocess(
     emptyToUndefined,
-    z.string().trim().toUpperCase().length(3).default('BDT'),
+    z.string().trim().toUpperCase().length(3),
   ),
   terms_accepted: z.preprocess(
     emptyToUndefined,
@@ -127,14 +124,14 @@ export class CreateSellerDto {
   @ApiPropertyOptional({ example: '1213' })
   postal_code?: string;
 
-  @ApiPropertyOptional({ example: 'BD' })
-  country_code?: string;
+  @ApiProperty({ example: 'US' })
+  country_code!: string;
 
-  @ApiPropertyOptional({ example: 'BDT' })
-  default_currency_code?: string;
+  @ApiProperty({ example: 'USD' })
+  default_currency_code!: string;
 
-  @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'] })
-  default_locale?: 'en' | 'bn';
+  @ApiPropertyOptional({ example: 'en' })
+  default_locale?: string;
 
   @ApiPropertyOptional({ example: 'Asia/Dhaka' })
   timezone?: string;
@@ -151,8 +148,8 @@ export class CreateSellerDto {
   @ApiPropertyOptional({ example: '5000.00' })
   b2b_min_order_value?: string;
 
-  @ApiPropertyOptional({ example: 'BDT' })
-  b2b_min_order_currency_code?: string;
+  @ApiProperty({ example: 'USD' })
+  b2b_min_order_currency_code!: string;
 
   @ApiPropertyOptional({ example: true })
   terms_accepted?: boolean;
@@ -203,7 +200,7 @@ export const updateSellerSchema = z
     postal_code: z.string().trim().min(2).max(20).nullable().optional(),
     country_code: z.string().trim().toUpperCase().length(2).optional(),
     default_currency_code: z.string().trim().toUpperCase().length(3).optional(),
-    default_locale: z.enum(['en', 'bn']).nullable().optional(),
+    default_locale: z.string().trim().toLowerCase().min(2).max(16).nullable().optional(),
     timezone: z.string().trim().min(2).max(64).nullable().optional(),
     logo_url: z.url().nullable().optional(),
     banner_url: z.url().nullable().optional(),
@@ -263,8 +260,8 @@ export class UpdateSellerDto {
   @ApiPropertyOptional({ example: 'BDT' })
   default_currency_code?: string;
 
-  @ApiPropertyOptional({ example: 'en', enum: ['en', 'bn'], nullable: true })
-  default_locale?: 'en' | 'bn' | null;
+  @ApiPropertyOptional({ example: 'en', nullable: true })
+  default_locale?: string | null;
 
   @ApiPropertyOptional({ example: 'Asia/Dhaka', nullable: true })
   timezone?: string | null;
@@ -281,8 +278,8 @@ export class UpdateSellerDto {
   @ApiPropertyOptional()
   b2b_min_order_value?: string;
 
-  @ApiPropertyOptional({ example: 'BDT' })
-  b2b_min_order_currency_code?: string;
+  @ApiProperty({ example: 'USD' })
+  b2b_min_order_currency_code!: string;
 }
 
 export const verifySellerSchema = z

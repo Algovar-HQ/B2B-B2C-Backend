@@ -422,8 +422,8 @@ model Seller {
   city                    String?
   region                  String?
   postalCode              String?   @map("postal_code")
-  countryCode             String    @default("BD") @map("country_code")
-  defaultCurrencyCode     String    @default("BDT") @map("default_currency_code")
+  countryCode             String    @map("country_code")
+  defaultCurrencyCode     String    @map("default_currency_code")
   defaultLocale           String?   @map("default_locale")
   timezone                String?
   storeName               String    @map("store_name")
@@ -432,7 +432,7 @@ model Seller {
   bannerUrl               String?   @map("banner_url")
   description             String?
   b2bMinOrderValue        Decimal   @default(0) @map("b2b_min_order_value") @db.Decimal(20, 4)
-  b2bMinOrderCurrencyCode String    @default("BDT") @map("b2b_min_order_currency_code")
+  b2bMinOrderCurrencyCode String    @map("b2b_min_order_currency_code")
   payoutHold              Boolean   @default(false) @map("payout_hold")
   verificationStatus      String    @default("pending") @map("verification_status")
   rejectionReason         String?   @map("rejection_reason")
@@ -460,6 +460,7 @@ model Seller {
   reviews             Review[]
   shippingMethods     ShippingMethod[]
 
+  @@unique([countryCode, taxId], map: "uq_sellers_country_tax_id")
   @@index([verificationStatus])
   @@map("sellers")
 }

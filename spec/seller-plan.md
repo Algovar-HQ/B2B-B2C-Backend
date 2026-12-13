@@ -45,7 +45,7 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
   - [x] `SL-01` Create seller store (`POST /sellers` with optional KYC multipart docs: `trade_license`, `tax_certificate`, `owner_id`, `bank_proof`)
   - [x] `SL-01` Get own store (`GET /sellers/mine`), store detail (`GET /sellers/:id`), update store profile (`PATCH /sellers/:id`)
   - [x] `SL-01` Submit/resubmit KYC verification snapshot (`GET/POST /sellers/:id/verifications`)
-  - [ ] `SL-01` **M0 International Alignment:** Remove `@default("BD")` / `@default("BDT")` in Prisma `Seller`, enforce country-scoped `uq_sellers_country_tax_id (country_code, tax_id)` and explicit `b2b_min_order_currency_code` / `default_currency_code`
+  - [x] `SL-01` **M0 International Alignment:** Remove `@default("BD")` / `@default("BDT")` in Prisma `Seller`, enforce country-scoped `uq_sellers_country_tax_id (country_code, tax_id)` and explicit `b2b_min_order_currency_code` / `default_currency_code`
   - [x] `SL-02` Seller team invitations (`GET/POST/DELETE /sellers/:id/invitations`, public `preview` & single-step `onboard`)
   - [x] `SL-02` Seller team members list, role/status update, and removal (`GET/PATCH/DELETE /sellers/:id/members`)
 

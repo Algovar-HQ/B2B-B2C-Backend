@@ -166,6 +166,14 @@ export class SellersService {
           });
         }
 
+        await this.validateInternationalRefsTx(tx, {
+          countryCode: input.country_code,
+          currencyCodes: [input.default_currency_code, input.b2b_min_order_currency_code],
+          localeCode: input.default_locale,
+        });
+
+        await this.assertUniqueCountryTaxIdTx(tx, input.country_code, input.tax_id ?? null);
+
         const resolvedSlug = await this.resolveUniqueStoreSlugTx(
           tx,
           input.store_name,
@@ -314,7 +322,7 @@ export class SellersService {
 
     const existing = await this.prisma.seller.findUnique({
       where: { id: sellerId },
-      select: { id: true, storeSlug: true },
+      select: { id: true, storeSlug: true, countryCode: true, taxId: true },
     });
 
     if (!existing) {
@@ -323,6 +331,20 @@ export class SellersService {
         code: ErrorCode.NOT_FOUND,
         message: 'Seller store not found',
       });
+    }
+
+    await this.validateInternationalRefsTx(this.prisma, {
+      countryCode: input.country_code,
+      currencyCodes: [input.default_currency_code, input.b2b_min_order_currency_code].filter(
+        (code): code is string => Boolean(code),
+      ),
+      localeCode: input.default_locale,
+    });
+
+    const nextCountryCode = input.country_code ?? existing.countryCode;
+    const nextTaxId = input.tax_id !== undefined ? input.tax_id : existing.taxId;
+    if (nextTaxId && (nextCountryCode !== existing.countryCode || nextTaxId !== existing.taxId)) {
+      await this.assertUniqueCountryTaxIdTx(this.prisma, nextCountryCode, nextTaxId, sellerId);
     }
 
     if (input.store_slug && input.store_slug !== existing.storeSlug) {
@@ -1184,6 +1206,88 @@ export class SellersService {
     return normalized.length >= 3 ? normalized : 'store';
   }
 
+  private async validateInternationalRefsTx(
+    db: Prisma.TransactionClient | PrismaService,
+    refs: {
+      countryCode?: string;
+      currencyCodes?: string[];
+      localeCode?: string | null;
+    },
+  ): Promise<void> {
+    if (refs.countryCode && 'country' in db && db.country) {
+      const country = await db.country.findUnique({
+        where: { code: refs.countryCode },
+        select: { code: true, isActive: true },
+      });
+      if (!country || !country.isActive) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.VALIDATION_ERROR,
+          message: `Unsupported or inactive country_code: ${refs.countryCode}`,
+        });
+      }
+    }
+
+    if (refs.currencyCodes && refs.currencyCodes.length > 0 && 'currency' in db && db.currency) {
+      const uniqueCodes = Array.from(new Set(refs.currencyCodes));
+      const currencies = await db.currency.findMany({
+        where: { code: { in: uniqueCodes }, isActive: true },
+        select: { code: true },
+      });
+      const activeSet = new Set(currencies.map((c) => c.code));
+      const missing = uniqueCodes.find((code) => !activeSet.has(code));
+      if (missing) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.VALIDATION_ERROR,
+          message: `Unsupported or inactive currency_code: ${missing}`,
+        });
+      }
+    }
+
+    if (refs.localeCode && 'locale' in db && db.locale) {
+      const locale = await db.locale.findUnique({
+        where: { code: refs.localeCode },
+        select: { code: true, isActive: true },
+      });
+      if (!locale || !locale.isActive) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.VALIDATION_ERROR,
+          message: `Unsupported or inactive default_locale: ${refs.localeCode}`,
+        });
+      }
+    }
+  }
+
+  private async assertUniqueCountryTaxIdTx(
+    db: Prisma.TransactionClient | PrismaService,
+    countryCode: string,
+    taxId: string | null,
+    excludeSellerId?: bigint,
+  ): Promise<void> {
+    if (!taxId) {
+      return;
+    }
+
+    const existing = await db.seller.findFirst({
+      where: {
+        countryCode,
+        taxId,
+        ...(excludeSellerId !== undefined ? { id: { not: excludeSellerId } } : {}),
+      },
+      select: { id: true },
+    });
+
+    if (existing) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+        message: 'Tax ID is already registered in this country',
+      });
+    }
+  }
+
   private async resolveUniqueStoreSlugTx(
     tx: Prisma.TransactionClient,
     storeName: string,
@@ -1248,14 +1352,14 @@ export class SellersService {
       region: seller.region,
       postal_code: seller.postalCode,
       country_code: seller.countryCode,
-      default_currency_code: seller.defaultCurrencyCode ?? 'BDT',
+      default_currency_code: seller.defaultCurrencyCode,
       default_locale: seller.defaultLocale ?? null,
       timezone: seller.timezone ?? null,
       logo_url: seller.logoUrl,
       banner_url: seller.bannerUrl,
       description: seller.description,
       b2b_min_order_value: seller.b2bMinOrderValue.toString(),
-      b2b_min_order_currency_code: seller.b2bMinOrderCurrencyCode ?? 'BDT',
+      b2b_min_order_currency_code: seller.b2bMinOrderCurrencyCode,
       payout_hold: seller.payoutHold,
       verification_status: seller.verificationStatus,
       rejection_reason: seller.rejectionReason,

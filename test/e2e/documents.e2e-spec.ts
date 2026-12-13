@@ -742,6 +742,9 @@ describe('Documents & Private Storage (e2e)', () => {
         legal_name: 'Dhaka Trade Ltd',
         store_name: 'Dhaka Trade',
         store_slug: 'dhaka-trade',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(201);
     const sellerId = storeRes.body.id as string;
@@ -942,6 +945,9 @@ describe('Documents & Private Storage (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .field('legal_name', 'One Call Ltd')
       .field('store_name', 'One Call Store')
+      .field('country_code', 'BD')
+      .field('default_currency_code', 'BDT')
+      .field('b2b_min_order_currency_code', 'BDT')
       .field('terms_accepted', 'true')
       .attach('trade_license', Buffer.from('<html/>'), {
         filename: 'spoof.pdf',
@@ -967,7 +973,10 @@ describe('Documents & Private Storage (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .field('legal_name', 'One Call Ltd')
       .field('store_name', 'One Call Store')
+      .field('country_code', 'BD')
+      .field('default_currency_code', 'BDT')
       .field('b2b_min_order_value', '1500.00')
+      .field('b2b_min_order_currency_code', 'BDT')
       .field('terms_accepted', 'true')
       .attach('trade_license', pdfBytes, {
         filename: 'trade-license.pdf',

@@ -316,6 +316,25 @@ function createSellerTestPrismaMock() {
           return Promise.resolve(found ?? null);
         },
       ),
+      findFirst: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            countryCode?: string;
+            taxId?: string | null;
+            id?: { not?: bigint };
+          };
+        }) => {
+          const found = sellers.find(
+            (s) =>
+              (where.countryCode === undefined || s.countryCode === where.countryCode) &&
+              (where.taxId === undefined || s.taxId === where.taxId) &&
+              (where.id?.not === undefined || s.id !== where.id.not),
+          );
+          return Promise.resolve(found ?? null);
+        },
+      ),
       create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         const now = new Date();
         const created = {
@@ -734,6 +753,9 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Blocked Store',
         store_name: 'Blocked Store',
         store_slug: 'blocked-store',
+        country_code: 'US',
+        default_currency_code: 'USD',
+        b2b_min_order_currency_code: 'USD',
       })
       .expect(403);
 
@@ -766,6 +788,16 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
     expect(sellerReg.body.user.email_verified_at).toBeTruthy();
     const ownerToken = sellerReg.body.tokens.access_token as string;
 
+    // 3b. Missing explicit country_code / currencies is rejected (400)
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        legal_name: 'Missing Locale Store',
+        store_name: 'Missing Locale Store',
+      })
+      .expect(400);
+
     const storeRes = await request(app!.getHttpServer())
       .post('/api/v1/sellers')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -773,7 +805,11 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Dhaka Supply Ltd',
         store_name: 'Dhaka Supply',
         store_slug: 'dhaka-supply',
+        tax_id: 'TAX-SHARED-001',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
         b2b_min_order_value: '2500.00',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(201);
 
@@ -789,6 +825,9 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Second Store Ltd',
         store_name: 'Second Store',
         store_slug: 'second-store',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(409);
 
@@ -843,6 +882,9 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Manager Own Store',
         store_name: 'Manager Own Store',
         store_slug: 'manager-own-store',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(409);
 
@@ -1010,5 +1052,53 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         password: 'StaffPassword123!',
       })
       .expect(409);
+
+    // 10. Country-scoped tax_id uniqueness (uq_sellers_country_tax_id)
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'intl.seller@example.com',
+        password: 'Password123!',
+        full_name: 'Intl Seller',
+        account_type: 'seller',
+      })
+      .expect(201);
+
+    const intlReg = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'intl.seller@example.com',
+        code: dispatchedEmailOtps.get('intl.seller@example.com'),
+      })
+      .expect(201);
+    const intlToken = intlReg.body.tokens.access_token as string;
+
+    // Duplicate (country_code='BD', tax_id='TAX-SHARED-001') -> 409 Conflict
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${intlToken}`)
+      .send({
+        legal_name: 'Duplicate Tax BD Ltd',
+        store_name: 'Duplicate Tax BD',
+        tax_id: 'TAX-SHARED-001',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
+      })
+      .expect(409);
+
+    // Same tax_id in a different country ('US') -> 201 Created
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${intlToken}`)
+      .send({
+        legal_name: 'US Tax Store LLC',
+        store_name: 'US Tax Store',
+        tax_id: 'TAX-SHARED-001',
+        country_code: 'US',
+        default_currency_code: 'USD',
+        b2b_min_order_currency_code: 'USD',
+      })
+      .expect(201);
   });
 });
