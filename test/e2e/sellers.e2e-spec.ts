@@ -615,7 +615,7 @@ function createSellerTestPrismaMock() {
       if (typeof arg === 'function') {
         return (arg as (tx: unknown) => Promise<unknown>)(client);
       }
-      return Promise.resolve(arg);
+      return Array.isArray(arg) ? Promise.all(arg as Promise<unknown>[]) : Promise.resolve(arg);
     }),
     seedAdmin: async () => {
       const passwordHash = await argon2.hash('AdminPass123!', { type: argon2.argon2id });
