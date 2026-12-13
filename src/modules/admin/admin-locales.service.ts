@@ -233,19 +233,36 @@ export class AdminLocalesService {
         });
       }
 
-      const [usersCount, countriesCount, companiesCount, sellersCount] = await Promise.all([
+      const [
+        usersCount,
+        countriesCount,
+        companiesCount,
+        sellersCount,
+        translationsCount,
+        templatesCount,
+      ] = await Promise.all([
         tx.user.count({ where: { locale: code } }),
         tx.country.count({ where: { defaultLocale: code } }),
         tx.company.count({ where: { defaultLocale: code } }),
         tx.seller.count({ where: { defaultLocale: code } }),
+        tx.translation.count({ where: { locale: code } }),
+        tx.notificationTemplate.count({ where: { locale: code } }),
       ]);
 
-      if (usersCount + countriesCount + companiesCount + sellersCount > 0) {
+      if (
+        usersCount +
+          countriesCount +
+          companiesCount +
+          sellersCount +
+          translationsCount +
+          templatesCount >
+        0
+      ) {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           code: ErrorCode.CONFLICT,
           message:
-            'Cannot delete language while it is referenced by users, countries, companies, or sellers',
+            'Cannot delete language while it is referenced by users, countries, companies, sellers, translations, or notification templates',
         });
       }
 

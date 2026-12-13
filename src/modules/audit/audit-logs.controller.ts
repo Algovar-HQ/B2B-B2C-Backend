@@ -1,7 +1,6 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permissions } from '../../common/decorators/permissions.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { PlatformStaffGuard } from '../admin/guards/platform-staff.guard';
@@ -21,8 +20,7 @@ export class AuditLogsController {
   constructor(private readonly auditLogService: AuditLogService) {}
 
   @Get()
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('users:read')
+  @Permissions('audit_logs:read')
   @ApiOperation({ summary: 'List and filter platform audit logs (paginated)' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
@@ -46,8 +44,7 @@ export class AuditLogsController {
   }
 
   @Get(':id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('users:read')
+  @Permissions('audit_logs:read')
   @ApiOperation({ summary: 'Get audit log entry details including old/new JSON diffs' })
   @ApiResponse({ status: 200, type: AuditLogDetailDto })
   @ApiResponse({ status: 404, type: ApiErrorResponseDto })

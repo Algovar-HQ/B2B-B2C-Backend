@@ -153,7 +153,7 @@
 | `[x]` | `AD-06` | `M1` | Admin Exchange Rates Management & Base Currency Controls | `AD-05` | `exchange_rates`, `currencies` | `src/modules/admin/` (`AdminFxTaxController`, `AdminFxTaxService`) |
 | `[x]` | `AD-07` | `M1` | Admin Tax Categories, Tax Jurisdictions & Tax Rates Management | `AD-05` | `tax_categories`, `tax_jurisdictions`, `tax_rates` | `src/modules/admin/` (`AdminFxTaxController`, `AdminFxTaxService`) |
 | `[x]` | `AD-08A` | `M1` | Admin Platform Settings & System Configuration CRUD (`[Default Admin Feature]`) | `AD-01`, `AD-04` | `platform_settings`, `audit_logs` | `src/modules/admin/` (`AdminSettingsController`, `AdminSettingsService`) |
-| `[ ]` | `AD-08B` | `M1` / `M2` | Admin Entity Translations & Notification Templates CRUD | `AD-05` | `translations`, `notification_templates` | `translations` + `notifications` |
+| `[x]` | `AD-08B` | `M1` / `M2` | Admin Entity Translations & Notification Templates CRUD | `AD-05` | `translations`, `notification_templates` | `src/modules/admin/` (`AdminCommunicationsController`, `AdminCommunicationsService`) |
 | `[x]` | `AD-09` | `M3` | Admin Category Tree & Category-Attribute Schema Management | `AD-07` | `categories`, `category_attributes` | `src/modules/admin/` (`AdminTaxonomyController`, `AdminTaxonomyService`) |
 | `[x]` | `AD-10` | `M3` | Admin Brands, Attributes & Attribute Options Management | `AD-05` | `brands`, `attributes`, `attribute_options` | `src/modules/admin/` (`AdminTaxonomyController`, `AdminTaxonomyService`) |
 | `[ ]` | `AD-11` | `M3` | Admin Master Product Catalog CRUD & Seller Product Approval Queue | `AD-09`, `AD-10`, `SL-07` | `products`, `product_variants`, `product_attribute_values`, `product_media`, `documents` | `catalog` module |

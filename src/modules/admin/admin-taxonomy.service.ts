@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { type Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { type Readable } from 'node:stream';
 import { AppConfigService } from '../../common/config/app-config.service';
@@ -15,7 +16,10 @@ import {
 import {
   type AdminAttributeDto,
   type AdminAttributeOptionDto,
+  type AdminAttributeOptionsPageDto,
+  type AdminAttributesPageDto,
   type AdminBrandDto,
+  type AdminBrandsPageDto,
   type AdminCategoryAttributeDto,
   type AdminCategoryDto,
   type CreateAttributeInput,
@@ -24,6 +28,7 @@ import {
   type CreateCategoryInput,
   type PutCategoryAttributesInput,
   type ReorderCategoriesInput,
+  type TaxonomyListQuery,
   type UpdateAttributeInput,
   type UpdateAttributeOptionInput,
   type UpdateBrandInput,
@@ -356,9 +361,32 @@ export class AdminTaxonomyService {
     };
   }
 
-  async listBrands(): Promise<AdminBrandDto[]> {
-    const rows = await this.prisma.brand.findMany({ orderBy: { name: 'asc' } });
-    return rows.map((r) => this.toBrandDto(r));
+  async listBrands(query: TaxonomyListQuery): Promise<AdminBrandsPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.BrandWhereInput = q
+      ? {
+          OR: [
+            { name: { contains: q, mode: 'insensitive' } },
+            { slug: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.brand.count({ where }),
+      this.prisma.brand.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toBrandDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createBrand(rawActorId: string, input: CreateBrandInput): Promise<AdminBrandDto> {
@@ -544,15 +572,78 @@ export class AdminTaxonomyService {
     };
   }
 
-  async listAttributes(): Promise<AdminAttributeDto[]> {
-    const rows = await this.prisma.attribute.findMany({
-      orderBy: { name: 'asc' },
-      include: {
-        options: { orderBy: [{ sortOrder: 'asc' }, { value: 'asc' }] },
-        _count: { select: { categoryAttributes: true } },
-      },
-    });
-    return rows.map((r) => this.toAttributeDto(r));
+  async listAttributes(query: TaxonomyListQuery): Promise<AdminAttributesPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.AttributeWhereInput = q
+      ? {
+          OR: [
+            { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.attribute.count({ where }),
+      this.prisma.attribute.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: { name: 'asc' },
+        include: {
+          options: { orderBy: [{ sortOrder: 'asc' }, { value: 'asc' }] },
+          _count: { select: { categoryAttributes: true } },
+        },
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toAttributeDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
+  }
+
+  async listAttributeOptions(
+    rawAttributeId: string,
+    query: TaxonomyListQuery,
+  ): Promise<AdminAttributeOptionsPageDto> {
+    const attributeId = this.parseId(rawAttributeId, 'attribute ID');
+    const attr = await this.prisma.attribute.findUnique({ where: { id: attributeId } });
+    if (!attr) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'Attribute not found',
+      });
+    }
+    const q = query.search?.trim();
+    const where: Prisma.AttributeOptionWhereInput = {
+      attributeId,
+      ...(q ? { value: { contains: q, mode: 'insensitive' } } : {}),
+    };
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.attributeOption.count({ where }),
+      this.prisma.attributeOption.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: [{ sortOrder: 'asc' }, { value: 'asc' }],
+      }),
+    ]);
+    return {
+      items: rows.map((o) => ({
+        id: o.id.toString(),
+        attribute_id: o.attributeId.toString(),
+        value: o.value,
+        sort_order: o.sortOrder,
+        created_at: o.createdAt.toISOString(),
+      })),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createAttribute(

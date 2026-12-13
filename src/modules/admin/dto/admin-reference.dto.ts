@@ -220,3 +220,65 @@ export class AdminDocumentTypeDto {
   @ApiProperty()
   updated_at!: string;
 }
+
+export const referenceListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  page_size: z.coerce.number().int().min(1).max(500).default(15),
+  search: z.string().trim().max(120).optional(),
+});
+export type ReferenceListQuery = z.infer<typeof referenceListQuerySchema>;
+
+export class AdminCurrenciesPageDto {
+  @ApiProperty({ type: [AdminCurrencyDto] })
+  items!: AdminCurrencyDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminCountriesPageDto {
+  @ApiProperty({ type: [AdminCountryDto] })
+  items!: AdminCountryDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminCountryRegionsPageDto {
+  @ApiProperty({ type: [AdminCountryRegionDto] })
+  items!: AdminCountryRegionDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminUnitsPageDto {
+  @ApiProperty({ type: [AdminUnitDto] })
+  items!: AdminUnitDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminDocumentTypesPageDto {
+  @ApiProperty({ type: [AdminDocumentTypeDto] })
+  items!: AdminDocumentTypeDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}

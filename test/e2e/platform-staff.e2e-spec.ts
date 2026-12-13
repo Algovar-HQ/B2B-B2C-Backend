@@ -75,6 +75,8 @@ function createPlatformStaffTestPrismaMock() {
         { permission: { code: 'users:write' } },
         { permission: { code: 'roles:read' } },
         { permission: { code: 'roles:write' } },
+        { permission: { code: 'staff:read' } },
+        { permission: { code: 'staff:write' } },
       ],
     },
     {
@@ -86,6 +88,7 @@ function createPlatformStaffTestPrismaMock() {
         { permission: { code: 'users:read' } },
         { permission: { code: 'users:write' } },
         { permission: { code: 'roles:read' } },
+        { permission: { code: 'staff:read' } },
       ],
     },
     {

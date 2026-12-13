@@ -93,7 +93,12 @@ function createTaxonomyMockPrisma() {
             {
               role: {
                 code: isAdmin ? 'super_admin' : 'seller_owner',
-                rolePermissions: [],
+                rolePermissions: isAdmin
+                  ? [
+                      { permission: { code: 'taxonomy:read' } },
+                      { permission: { code: 'taxonomy:write' } },
+                    ]
+                  : [],
               },
             },
           ],
@@ -109,7 +114,10 @@ function createTaxonomyMockPrisma() {
                   scope: 'platform',
                   code: 'super_admin',
                   name: 'Super Admin',
-                  rolePermissions: [],
+                  rolePermissions: [
+                    { permission: { code: 'taxonomy:read' } },
+                    { permission: { code: 'taxonomy:write' } },
+                  ],
                 },
               }
             : null,
@@ -133,7 +141,13 @@ function createTaxonomyMockPrisma() {
               userId: 1n,
               status: 'active',
               user: { isActive: true, mfaEnabled: true },
-              role: { code: 'super_admin', rolePermissions: [] },
+              role: {
+                code: 'super_admin',
+                rolePermissions: [
+                  { permission: { code: 'taxonomy:read' } },
+                  { permission: { code: 'taxonomy:write' } },
+                ],
+              },
             })
           : Promise.resolve(null),
       ),

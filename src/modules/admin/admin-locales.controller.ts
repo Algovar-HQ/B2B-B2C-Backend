@@ -2,7 +2,6 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@n
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
@@ -27,8 +26,7 @@ export class AdminLocalesController {
   constructor(private readonly adminLocalesService: AdminLocalesService) {}
 
   @Get()
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
+  @Permissions('locales:read')
   @ApiOperation({ summary: 'List all supported platform languages/locales' })
   @ApiResponse({ status: 200, type: [AdminLocaleDto] })
   listLocales(): Promise<AdminLocaleDto[]> {
@@ -36,8 +34,7 @@ export class AdminLocalesController {
   }
 
   @Post()
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('locales:write')
   @ApiOperation({ summary: 'Add a supported platform language/locale' })
   @ApiBody({ type: CreateAdminLocaleDto })
   @ApiResponse({ status: 201, type: AdminLocaleDto })
@@ -51,8 +48,7 @@ export class AdminLocalesController {
   }
 
   @Patch(':code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('locales:write')
   @ApiOperation({ summary: 'Update language name, active status, or set as default language' })
   @ApiBody({ type: UpdateAdminLocaleDto })
   @ApiResponse({ status: 200, type: AdminLocaleDto })
@@ -67,8 +63,7 @@ export class AdminLocalesController {
   }
 
   @Delete(':code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('locales:write')
   @ApiOperation({ summary: 'Delete an unused non-default language' })
   @ApiResponse({ status: 200, type: DeleteLocaleResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })

@@ -19,6 +19,8 @@ describe('AdminLocalesService', () => {
     country: { count: jest.Mock };
     company: { count: jest.Mock };
     seller: { count: jest.Mock };
+    translation: { count: jest.Mock };
+    notificationTemplate: { count: jest.Mock };
     $transaction: jest.Mock;
   };
   let auditLogMock: { record: jest.Mock };
@@ -37,6 +39,8 @@ describe('AdminLocalesService', () => {
       country: { count: jest.fn(() => Promise.resolve(0)) },
       company: { count: jest.fn(() => Promise.resolve(0)) },
       seller: { count: jest.fn(() => Promise.resolve(0)) },
+      translation: { count: jest.fn(() => Promise.resolve(0)) },
+      notificationTemplate: { count: jest.fn(() => Promise.resolve(0)) },
       $transaction: jest.fn((cb: unknown) => (cb as (tx: unknown) => Promise<unknown>)(prismaMock)),
     };
     auditLogMock = {

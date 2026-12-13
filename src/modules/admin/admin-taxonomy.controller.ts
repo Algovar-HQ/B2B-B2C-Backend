@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Res,
   StreamableFile,
   UploadedFile,
@@ -26,8 +27,8 @@ import {
 } from '@nestjs/swagger';
 import { type Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { type UploadedDocumentFile } from '../documents/dto/document.dto';
@@ -35,7 +36,10 @@ import { AdminTaxonomyService } from './admin-taxonomy.service';
 import {
   AdminAttributeDto,
   AdminAttributeOptionDto,
+  AdminAttributeOptionsPageDto,
+  AdminAttributesPageDto,
   AdminBrandDto,
+  AdminBrandsPageDto,
   AdminCategoryAttributeDto,
   AdminCategoryDto,
   CreateAttributeDto,
@@ -43,6 +47,8 @@ import {
   CreateAttributeOptionDto,
   type CreateAttributeOptionInput,
   createAttributeOptionSchema,
+  type TaxonomyListQuery,
+  taxonomyListQuerySchema,
   createAttributeSchema,
   CreateBrandDto,
   type CreateBrandInput,
@@ -75,7 +81,6 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
 @ApiTags('Admin Catalog Taxonomy')
 @ApiBearerAuth()
 @UseGuards(PlatformStaffGuard)
-@Roles('super_admin', 'platform_admin')
 @Controller('admin')
 export class AdminTaxonomyController {
   constructor(private readonly taxonomyService: AdminTaxonomyService) {}
@@ -83,6 +88,7 @@ export class AdminTaxonomyController {
   // ======================== CATEGORIES ========================
 
   @Get('categories')
+  @Permissions('taxonomy:read')
   @ApiOperation({ summary: 'List all catalog categories' })
   @ApiResponse({ status: 200, type: [AdminCategoryDto] })
   listCategories(): Promise<AdminCategoryDto[]> {
@@ -90,6 +96,7 @@ export class AdminTaxonomyController {
   }
 
   @Post('categories')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Create a catalog category' })
   @ApiBody({ type: CreateCategoryDto })
   @ApiResponse({ status: 201, type: AdminCategoryDto })
@@ -101,6 +108,7 @@ export class AdminTaxonomyController {
   }
 
   @Patch('categories/reorder')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Reorder sibling categories under a parent' })
   @ApiBody({ type: ReorderCategoriesDto })
   @ApiResponse({ status: 200, type: [AdminCategoryDto] })
@@ -112,6 +120,7 @@ export class AdminTaxonomyController {
   }
 
   @Patch('categories/:id')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Update a catalog category (with cycle detection on parent_id)' })
   @ApiBody({ type: UpdateCategoryDto })
   @ApiResponse({ status: 200, type: AdminCategoryDto })
@@ -124,6 +133,7 @@ export class AdminTaxonomyController {
   }
 
   @Delete('categories/:id')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Delete a catalog category (blocked if child categories exist)' })
   deleteCategory(
     @Param('id') id: string,
@@ -133,6 +143,7 @@ export class AdminTaxonomyController {
   }
 
   @Post('categories/:id/image')
+  @Permissions('taxonomy:write')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('file'))
   @ApiConsumes('multipart/form-data')
@@ -148,6 +159,7 @@ export class AdminTaxonomyController {
   }
 
   @Delete('categories/:id/image')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Remove category image' })
   @ApiResponse({ status: 200, type: AdminCategoryDto })
   deleteCategoryImage(
@@ -158,6 +170,7 @@ export class AdminTaxonomyController {
   }
 
   @Get('categories/:id/attributes')
+  @Permissions('taxonomy:read')
   @ApiOperation({ summary: 'Get attribute schema mapped to a category' })
   @ApiResponse({ status: 200, type: [AdminCategoryAttributeDto] })
   getCategoryAttributes(@Param('id') id: string): Promise<AdminCategoryAttributeDto[]> {
@@ -165,6 +178,7 @@ export class AdminTaxonomyController {
   }
 
   @Put('categories/:id/attributes')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Replace/sync attribute schema mapped to a category' })
   @ApiBody({ type: PutCategoryAttributesDto })
   @ApiResponse({ status: 200, type: [AdminCategoryAttributeDto] })
@@ -179,13 +193,17 @@ export class AdminTaxonomyController {
   // ======================== BRANDS ========================
 
   @Get('brands')
-  @ApiOperation({ summary: 'List all brands' })
-  @ApiResponse({ status: 200, type: [AdminBrandDto] })
-  listBrands(): Promise<AdminBrandDto[]> {
-    return this.taxonomyService.listBrands();
+  @Permissions('taxonomy:read')
+  @ApiOperation({ summary: 'List brands (paginated)' })
+  @ApiResponse({ status: 200, type: AdminBrandsPageDto })
+  listBrands(
+    @Query(new ZodValidationPipe(taxonomyListQuerySchema)) query: TaxonomyListQuery,
+  ): Promise<AdminBrandsPageDto> {
+    return this.taxonomyService.listBrands(query);
   }
 
   @Post('brands')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Create a brand' })
   @ApiBody({ type: CreateBrandDto })
   @ApiResponse({ status: 201, type: AdminBrandDto })
@@ -197,6 +215,7 @@ export class AdminTaxonomyController {
   }
 
   @Patch('brands/:id')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Update a brand' })
   @ApiBody({ type: UpdateBrandDto })
   @ApiResponse({ status: 200, type: AdminBrandDto })
@@ -209,6 +228,7 @@ export class AdminTaxonomyController {
   }
 
   @Delete('brands/:id')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Delete a brand' })
   deleteBrand(
     @Param('id') id: string,
@@ -218,6 +238,7 @@ export class AdminTaxonomyController {
   }
 
   @Post('brands/:id/logo')
+  @Permissions('taxonomy:write')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('file'))
   @ApiConsumes('multipart/form-data')
@@ -233,6 +254,7 @@ export class AdminTaxonomyController {
   }
 
   @Delete('brands/:id/logo')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Remove brand logo image' })
   @ApiResponse({ status: 200, type: AdminBrandDto })
   deleteBrandLogo(
@@ -245,13 +267,28 @@ export class AdminTaxonomyController {
   // ======================== ATTRIBUTES & OPTIONS ========================
 
   @Get('attributes')
-  @ApiOperation({ summary: 'List all catalog attributes with options' })
-  @ApiResponse({ status: 200, type: [AdminAttributeDto] })
-  listAttributes(): Promise<AdminAttributeDto[]> {
-    return this.taxonomyService.listAttributes();
+  @Permissions('taxonomy:read')
+  @ApiOperation({ summary: 'List catalog attributes with options (paginated)' })
+  @ApiResponse({ status: 200, type: AdminAttributesPageDto })
+  listAttributes(
+    @Query(new ZodValidationPipe(taxonomyListQuerySchema)) query: TaxonomyListQuery,
+  ): Promise<AdminAttributesPageDto> {
+    return this.taxonomyService.listAttributes(query);
+  }
+
+  @Get('attributes/:id/options')
+  @Permissions('taxonomy:read')
+  @ApiOperation({ summary: 'List options for a catalog attribute (paginated)' })
+  @ApiResponse({ status: 200, type: AdminAttributeOptionsPageDto })
+  listAttributeOptions(
+    @Param('id') id: string,
+    @Query(new ZodValidationPipe(taxonomyListQuerySchema)) query: TaxonomyListQuery,
+  ): Promise<AdminAttributeOptionsPageDto> {
+    return this.taxonomyService.listAttributeOptions(id, query);
   }
 
   @Post('attributes')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Create a catalog attribute' })
   @ApiBody({ type: CreateAttributeDto })
   @ApiResponse({ status: 201, type: AdminAttributeDto })
@@ -263,6 +300,7 @@ export class AdminTaxonomyController {
   }
 
   @Patch('attributes/:id')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Update a catalog attribute' })
   @ApiBody({ type: UpdateAttributeDto })
   @ApiResponse({ status: 200, type: AdminAttributeDto })
@@ -275,6 +313,7 @@ export class AdminTaxonomyController {
   }
 
   @Delete('attributes/:id')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Delete a catalog attribute (blocked if mapped to categories)' })
   deleteAttribute(
     @Param('id') id: string,
@@ -284,6 +323,7 @@ export class AdminTaxonomyController {
   }
 
   @Post('attributes/:id/options')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Add an option to an attribute' })
   @ApiBody({ type: CreateAttributeOptionDto })
   @ApiResponse({ status: 201, type: AdminAttributeOptionDto })
@@ -296,6 +336,7 @@ export class AdminTaxonomyController {
   }
 
   @Patch('attributes/:id/options/:optionId')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Update an attribute option' })
   @ApiBody({ type: UpdateAttributeOptionDto })
   @ApiResponse({ status: 200, type: AdminAttributeOptionDto })
@@ -309,6 +350,7 @@ export class AdminTaxonomyController {
   }
 
   @Delete('attributes/:id/options/:optionId')
+  @Permissions('taxonomy:write')
   @ApiOperation({ summary: 'Delete an attribute option' })
   deleteAttributeOption(
     @Param('id') id: string,

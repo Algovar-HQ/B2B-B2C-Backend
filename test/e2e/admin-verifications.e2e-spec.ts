@@ -109,7 +109,12 @@ function createVerificationsMockPrisma() {
               {
                 role: {
                   code: 'super_admin',
-                  rolePermissions: [{ permission: { code: 'companies:verify' } }],
+                  rolePermissions: [
+                    { permission: { code: 'company:read' } },
+                    { permission: { code: 'seller:read' } },
+                    { permission: { code: 'tax_registrations:read' } },
+                    { permission: { code: 'tax_registrations:write' } },
+                  ],
                 },
               },
             ],
@@ -124,7 +129,12 @@ function createVerificationsMockPrisma() {
                 scope: 'platform',
                 code: 'super_admin',
                 name: 'Super Admin',
-                rolePermissions: [{ permission: { code: 'companies:verify' } }],
+                rolePermissions: [
+                  { permission: { code: 'company:read' } },
+                  { permission: { code: 'seller:read' } },
+                  { permission: { code: 'tax_registrations:read' } },
+                  { permission: { code: 'tax_registrations:write' } },
+                ],
               },
             },
           });

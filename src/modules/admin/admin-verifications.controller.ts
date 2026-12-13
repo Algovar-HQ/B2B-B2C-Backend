@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { AdminVerificationsService } from './admin-verifications.service';
@@ -25,12 +25,12 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
 @ApiTags('Admin Verifications')
 @ApiBearerAuth()
 @UseGuards(PlatformStaffGuard)
-@Roles('super_admin', 'platform_admin')
 @Controller('admin')
 export class AdminVerificationsController {
   constructor(private readonly verificationsService: AdminVerificationsService) {}
 
   @Get('companies')
+  @Permissions('company:read')
   @ApiOperation({ summary: 'List B2B companies for KYB verification queue' })
   @ApiResponse({ status: 200, type: AdminCompaniesPageDto })
   listCompanies(
@@ -40,6 +40,7 @@ export class AdminVerificationsController {
   }
 
   @Get('sellers')
+  @Permissions('seller:read')
   @ApiOperation({ summary: 'List seller stores for KYC verification queue' })
   @ApiResponse({ status: 200, type: AdminSellersPageDto })
   listSellers(
@@ -49,6 +50,7 @@ export class AdminVerificationsController {
   }
 
   @Get('tax-registrations')
+  @Permissions('tax_registrations:read')
   @ApiOperation({ summary: 'List company & seller country tax registrations for verification' })
   @ApiResponse({ status: 200, type: AdminTaxRegistrationsPageDto })
   listTaxRegistrations(
@@ -59,6 +61,7 @@ export class AdminVerificationsController {
   }
 
   @Patch('tax-registrations/:id/verify')
+  @Permissions('tax_registrations:write')
   @ApiOperation({ summary: 'Verify or reject a company or seller tax registration' })
   @ApiBody({ type: VerifyTaxRegistrationDto })
   @ApiResponse({ status: 200, type: AdminTaxRegistrationDto })

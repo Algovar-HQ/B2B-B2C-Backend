@@ -9,6 +9,7 @@ import {
 } from '@nestjs/swagger';
 import { type Request, type Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -99,6 +100,7 @@ export class PlatformStaffController {
 
   @Get('invitations')
   @Roles('super_admin')
+  @Permissions('staff:read')
   @ApiOperation({ summary: 'List platform staff invitations (super_admin only)' })
   @ApiResponse({ status: 200, type: [PlatformInvitationDto] })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
@@ -108,6 +110,7 @@ export class PlatformStaffController {
 
   @Post('invitations')
   @Roles('super_admin')
+  @Permissions('staff:write')
   @ApiOperation({
     summary: 'Invite a new platform staff member (super_admin only, new accounts only)',
   })
@@ -126,6 +129,7 @@ export class PlatformStaffController {
 
   @Delete('invitations/:invitationId')
   @Roles('super_admin')
+  @Permissions('staff:write')
   @ApiOperation({ summary: 'Revoke a pending platform staff invitation (super_admin only)' })
   @ApiResponse({ status: 200, type: PlatformStaffActionResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
@@ -140,6 +144,7 @@ export class PlatformStaffController {
 
   @Get()
   @Roles('super_admin', 'platform_admin')
+  @Permissions('staff:read')
   @ApiOperation({ summary: 'List platform staff members (platform admins)' })
   @ApiResponse({ status: 200, type: [PlatformStaffMemberDto] })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
@@ -149,6 +154,7 @@ export class PlatformStaffController {
 
   @Patch(':userId')
   @Roles('super_admin')
+  @Permissions('staff:write')
   @ApiOperation({ summary: 'Update platform staff role or status (super_admin only)' })
   @ApiBody({ type: UpdatePlatformStaffDto })
   @ApiResponse({ status: 200, type: PlatformStaffMemberDto })
@@ -165,6 +171,7 @@ export class PlatformStaffController {
 
   @Delete(':userId')
   @Roles('super_admin')
+  @Permissions('staff:write')
   @ApiOperation({ summary: 'Remove a platform staff member (super_admin only)' })
   @ApiResponse({ status: 200, type: PlatformStaffActionResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })

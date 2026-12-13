@@ -82,6 +82,8 @@ function createDocumentsTestPrismaMock() {
         { permission: { code: 'seller:write' } },
         { permission: { code: 'company:read' } },
         { permission: { code: 'company:write' } },
+        { permission: { code: 'documents:read' } },
+        { permission: { code: 'documents:write' } },
       ],
     },
     {
@@ -109,6 +111,8 @@ function createDocumentsTestPrismaMock() {
       rolePermissions: [
         { permission: { code: 'company:read' } },
         { permission: { code: 'company:write' } },
+        { permission: { code: 'documents:read' } },
+        { permission: { code: 'documents:write' } },
       ],
     },
   ];
@@ -599,7 +603,14 @@ function createDocumentsTestPrismaMock() {
         createdAt: now,
         updatedAt: now,
         roles: ['platform_admin'],
-        permissions: ['seller:read', 'seller:write', 'company:read', 'company:write'],
+        permissions: [
+          'seller:read',
+          'seller:write',
+          'company:read',
+          'company:write',
+          'documents:read',
+          'documents:write',
+        ],
       });
     },
   };

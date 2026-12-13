@@ -23,7 +23,14 @@ const dateString = z
 export const taxTypeEnum = z.enum(['VAT', 'GST', 'SALES_TAX', 'WITHHOLDING', 'CUSTOMS', 'OTHER']);
 
 // --- Exchange Rates (AD-06) ---
-export const listExchangeRatesQuerySchema = z.object({
+export const fxTaxListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  page_size: z.coerce.number().int().min(1).max(500).default(15),
+  search: z.string().trim().max(120).optional(),
+});
+export type FxTaxListQuery = z.infer<typeof fxTaxListQuerySchema>;
+
+export const listExchangeRatesQuerySchema = fxTaxListQuerySchema.extend({
   base_currency_code: isoCurrencyCode.optional(),
   quote_currency_code: isoCurrencyCode.optional(),
 });
@@ -197,4 +204,48 @@ export class AdminTaxRateDto {
   is_active!: boolean;
   @ApiProperty()
   created_at!: string;
+}
+
+export class AdminExchangeRatesPageDto {
+  @ApiProperty({ type: [AdminExchangeRateDto] })
+  items!: AdminExchangeRateDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminTaxCategoriesPageDto {
+  @ApiProperty({ type: [AdminTaxCategoryDto] })
+  items!: AdminTaxCategoryDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminTaxJurisdictionsPageDto {
+  @ApiProperty({ type: [AdminTaxJurisdictionDto] })
+  items!: AdminTaxJurisdictionDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminTaxRatesPageDto {
+  @ApiProperty({ type: [AdminTaxRateDto] })
+  items!: AdminTaxRateDto[];
+  @ApiProperty()
+  total!: number;
+  @ApiProperty()
+  page!: number;
+  @ApiProperty()
+  page_size!: number;
 }

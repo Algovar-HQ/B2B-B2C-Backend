@@ -11,3 +11,4 @@
 - Never return `passwordHash`, `mfaSecret`, or `refreshTokenHash` in any API response or log entry.
 - Never log authorization headers, passwords, OTPs, or tokens with NestJS `Logger`.
 - In production (`NODE_ENV=production`), global exception responses must not leak stack traces, SQL errors, or internal host details.
+- **Domain RBAC & Permissions:** Whenever a new feature module or admin/seller domain is implemented, evaluate and add dedicated `<domain>:read` / `<domain>:write` permissions to `prisma/seed.ts` (scoped properly to `['platform']`, `['seller']`, or `['company']`), assign them to system roles (`super_admin`, `platform_admin`, etc.), decorate controller endpoints with `@Permissions(...)`, and update the frontend `PermissionCode` union and navigation/feature permission checks.

@@ -94,6 +94,8 @@ function createReferenceMockPrisma() {
           rolePermissions: [
             { permission: { code: 'roles:read' } },
             { permission: { code: 'roles:write' } },
+            { permission: { code: 'reference:read' } },
+            { permission: { code: 'reference:write' } },
           ],
         },
       },
@@ -112,6 +114,8 @@ function createReferenceMockPrisma() {
         rolePermissions: [
           { permission: { code: 'roles:read' } },
           { permission: { code: 'roles:write' } },
+          { permission: { code: 'reference:read' } },
+          { permission: { code: 'reference:write' } },
         ],
       },
     },
@@ -150,6 +154,8 @@ function createReferenceMockPrisma() {
             rolePermissions: [
               { permission: { code: 'roles:read' } },
               { permission: { code: 'roles:write' } },
+              { permission: { code: 'reference:read' } },
+              { permission: { code: 'reference:write' } },
             ],
           },
         }),

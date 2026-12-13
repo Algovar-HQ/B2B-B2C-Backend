@@ -394,3 +394,52 @@ export class AdminCategoryAttributeDto {
   @ApiProperty({ example: 0 })
   sort_order!: number;
 }
+
+export const taxonomyListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  page_size: z.coerce.number().int().min(1).max(500).default(15),
+  search: z.string().trim().max(120).optional(),
+});
+export type TaxonomyListQuery = z.infer<typeof taxonomyListQuerySchema>;
+
+export class AdminBrandsPageDto {
+  @ApiProperty({ type: [AdminBrandDto] })
+  items!: AdminBrandDto[];
+
+  @ApiProperty()
+  total!: number;
+
+  @ApiProperty()
+  page!: number;
+
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminAttributesPageDto {
+  @ApiProperty({ type: [AdminAttributeDto] })
+  items!: AdminAttributeDto[];
+
+  @ApiProperty()
+  total!: number;
+
+  @ApiProperty()
+  page!: number;
+
+  @ApiProperty()
+  page_size!: number;
+}
+
+export class AdminAttributeOptionsPageDto {
+  @ApiProperty({ type: [AdminAttributeOptionDto] })
+  items!: AdminAttributeOptionDto[];
+
+  @ApiProperty()
+  total!: number;
+
+  @ApiProperty()
+  page!: number;
+
+  @ApiProperty()
+  page_size!: number;
+}

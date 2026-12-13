@@ -123,8 +123,8 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **Prerequisites:** Step 5 (`AD-05` `locales`)
 - **SQL Tables:** `translations`, `notification_templates`
 - **Checklist:**
-  - [ ] Entity translations CRUD (`GET/PUT/DELETE /admin/translations` — `entity_type`, `entity_id`, `locale`, `field`, `value`)
-  - [ ] Notification templates CRUD (`GET/POST/PATCH /admin/notification-templates` — `code`, `channel`, `locale`, `subject`, `body`, `is_active`) + preview/test send endpoint
+  - [x] Entity translations CRUD (`GET/PUT/DELETE /admin/translations` — `entity_type`, `entity_id`, `locale`, `field`, `value`)
+  - [x] Notification templates CRUD (`GET/POST/PATCH /admin/notification-templates` — `code`, `channel`, `locale`, `subject`, `body`, `is_active`) + preview/test send endpoint
 
 ---
 

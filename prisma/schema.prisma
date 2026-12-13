@@ -16,8 +16,10 @@ model Locale {
 
   countries        Country[]
   users            User[]
-  defaultCompanies Company[] @relation("CompanyDefaultLocale")
-  defaultSellers   Seller[]  @relation("SellerDefaultLocale")
+  defaultCompanies      Company[]              @relation("CompanyDefaultLocale")
+  defaultSellers        Seller[]               @relation("SellerDefaultLocale")
+  translations          Translation[]
+  notificationTemplates NotificationTemplate[]
 
   @@map("locales")
 }
@@ -789,4 +791,40 @@ model CategoryAttribute {
   @@id([categoryId, attributeId])
   @@index([attributeId])
   @@map("category_attributes")
+}
+
+model Translation {
+  id         BigInt   @id @default(autoincrement())
+  entityType String   @map("entity_type")
+  entityId   BigInt   @map("entity_id")
+  locale     String
+  field      String
+  value      String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  localeRef Locale @relation(fields: [locale], references: [code], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([entityType, entityId, locale, field])
+  @@index([entityType, entityId])
+  @@index([locale])
+  @@map("translations")
+}
+
+model NotificationTemplate {
+  id        BigInt   @id @default(autoincrement())
+  code      String
+  channel   String
+  locale    String   @default("en")
+  subject   String?
+  body      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  localeRef Locale @relation(fields: [locale], references: [code], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([code, channel, locale])
+  @@index([locale])
+  @@map("notification_templates")
 }

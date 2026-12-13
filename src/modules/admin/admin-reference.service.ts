@@ -1,19 +1,26 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { type Prisma } from '@prisma/client';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
 import {
+  type AdminCountriesPageDto,
   type AdminCountryDto,
   type AdminCountryRegionDto,
+  type AdminCountryRegionsPageDto,
+  type AdminCurrenciesPageDto,
   type AdminCurrencyDto,
   type AdminDocumentTypeDto,
+  type AdminDocumentTypesPageDto,
   type AdminUnitDto,
+  type AdminUnitsPageDto,
   type CreateCountryInput,
   type CreateCountryRegionInput,
   type CreateCurrencyInput,
   type CreateDocumentTypeInput,
   type CreateUnitInput,
+  type ReferenceListQuery,
   type UpdateCountryInput,
   type UpdateCountryRegionInput,
   type UpdateCurrencyInput,
@@ -52,11 +59,32 @@ export class AdminReferenceService {
     };
   }
 
-  async listCurrencies(): Promise<AdminCurrencyDto[]> {
-    const rows = await this.prisma.currency.findMany({
-      orderBy: [{ isBase: 'desc' }, { code: 'asc' }],
-    });
-    return rows.map((r) => this.toCurrencyDto(r));
+  async listCurrencies(query: ReferenceListQuery): Promise<AdminCurrenciesPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.CurrencyWhereInput = q
+      ? {
+          OR: [
+            { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.currency.count({ where }),
+      this.prisma.currency.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: [{ isBase: 'desc' }, { code: 'asc' }],
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toCurrencyDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createCurrency(rawActorId: string, input: CreateCurrencyInput): Promise<AdminCurrencyDto> {
@@ -190,11 +218,33 @@ export class AdminReferenceService {
     };
   }
 
-  async listCountries(): Promise<AdminCountryDto[]> {
-    const rows = await this.prisma.country.findMany({
-      orderBy: { name: 'asc' },
-    });
-    return rows.map((r) => this.toCountryDto(r));
+  async listCountries(query: ReferenceListQuery): Promise<AdminCountriesPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.CountryWhereInput = q
+      ? {
+          OR: [
+            { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
+            { defaultCurrencyCode: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.country.count({ where }),
+      this.prisma.country.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toCountryDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createCountry(rawActorId: string, input: CreateCountryInput): Promise<AdminCountryDto> {
@@ -345,7 +395,10 @@ export class AdminReferenceService {
     };
   }
 
-  async listCountryRegions(rawCountryCode: string): Promise<AdminCountryRegionDto[]> {
+  async listCountryRegions(
+    rawCountryCode: string,
+    query: ReferenceListQuery,
+  ): Promise<AdminCountryRegionsPageDto> {
     const countryCode = rawCountryCode.trim().toUpperCase();
     const country = await this.prisma.country.findUnique({ where: { code: countryCode } });
     if (!country) {
@@ -356,11 +409,35 @@ export class AdminReferenceService {
       });
     }
 
-    const rows = await this.prisma.countryRegion.findMany({
-      where: { countryCode },
-      orderBy: { name: 'asc' },
-    });
-    return rows.map((r) => this.toRegionDto(r));
+    const q = query.search?.trim();
+    const where: Prisma.CountryRegionWhereInput = {
+      countryCode,
+      ...(q
+        ? {
+            OR: [
+              { code: { contains: q, mode: 'insensitive' } },
+              { name: { contains: q, mode: 'insensitive' } },
+              { kind: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.countryRegion.count({ where }),
+      this.prisma.countryRegion.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toRegionDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createCountryRegion(
@@ -492,9 +569,32 @@ export class AdminReferenceService {
     };
   }
 
-  async listUnits(): Promise<AdminUnitDto[]> {
-    const rows = await this.prisma.unit.findMany({ orderBy: { code: 'asc' } });
-    return rows.map((r) => this.toUnitDto(r));
+  async listUnits(query: ReferenceListQuery): Promise<AdminUnitsPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.UnitWhereInput = q
+      ? {
+          OR: [
+            { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.unit.count({ where }),
+      this.prisma.unit.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: { code: 'asc' },
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toUnitDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createUnit(rawActorId: string, input: CreateUnitInput): Promise<AdminUnitDto> {
@@ -598,11 +698,33 @@ export class AdminReferenceService {
     };
   }
 
-  async listDocumentTypes(): Promise<AdminDocumentTypeDto[]> {
-    const rows = await this.prisma.documentType.findMany({
-      orderBy: [{ appliesTo: 'asc' }, { code: 'asc' }],
-    });
-    return rows.map((r) => this.toDocumentTypeDto(r));
+  async listDocumentTypes(query: ReferenceListQuery): Promise<AdminDocumentTypesPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.DocumentTypeWhereInput = q
+      ? {
+          OR: [
+            { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
+            { appliesTo: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.documentType.count({ where }),
+      this.prisma.documentType.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: [{ appliesTo: 'asc' }, { code: 'asc' }],
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toDocumentTypeDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createDocumentType(

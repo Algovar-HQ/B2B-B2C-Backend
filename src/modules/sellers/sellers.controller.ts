@@ -25,6 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { type Request, type Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -225,6 +226,7 @@ export class SellersController {
 
   @Patch(':id/verify')
   @Roles('super_admin', 'platform_admin')
+  @Permissions('seller:write')
   @ApiOperation({ summary: 'Approve or reject seller store KYC verification (platform admin)' })
   @ApiBody({ type: VerifySellerDto })
   @ApiResponse({ status: 200, type: SellerDto })

@@ -86,7 +86,12 @@ function createSettingsMockPrisma() {
           code: user.roleCode,
           name: user.roleCode,
           rolePermissions: user.isPlatformStaff
-            ? [{ permission: { code: 'roles:read' } }, { permission: { code: 'roles:write' } }]
+            ? [
+                { permission: { code: 'roles:read' } },
+                { permission: { code: 'roles:write' } },
+                { permission: { code: 'settings:read' } },
+                { permission: { code: 'settings:write' } },
+              ]
             : [],
         },
       },
@@ -106,6 +111,8 @@ function createSettingsMockPrisma() {
             rolePermissions: [
               { permission: { code: 'roles:read' } },
               { permission: { code: 'roles:write' } },
+              { permission: { code: 'settings:read' } },
+              { permission: { code: 'settings:write' } },
             ],
           },
         }
@@ -148,6 +155,8 @@ function createSettingsMockPrisma() {
             rolePermissions: [
               { permission: { code: 'roles:read' } },
               { permission: { code: 'roles:write' } },
+              { permission: { code: 'settings:read' } },
+              { permission: { code: 'settings:write' } },
             ],
           },
         });

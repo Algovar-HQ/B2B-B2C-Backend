@@ -23,6 +23,7 @@ import {
 } from '@nestjs/swagger';
 import { type Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
@@ -138,6 +139,7 @@ export class DocumentsController {
 
   @Patch(':id/review')
   @Roles('super_admin', 'platform_admin')
+  @Permissions('documents:write')
   @ApiOperation({ summary: 'Approve or reject an uploaded document (platform admin only)' })
   @ApiBody({ type: ReviewDocumentDto })
   @ApiResponse({ status: 200, type: DocumentDto })

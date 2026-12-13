@@ -6,13 +6,18 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
 import {
   type AdminExchangeRateDto,
+  type AdminExchangeRatesPageDto,
+  type AdminTaxCategoriesPageDto,
   type AdminTaxCategoryDto,
   type AdminTaxJurisdictionDto,
+  type AdminTaxJurisdictionsPageDto,
   type AdminTaxRateDto,
+  type AdminTaxRatesPageDto,
   type CreateExchangeRateInput,
   type CreateTaxCategoryInput,
   type CreateTaxJurisdictionInput,
   type CreateTaxRateInput,
+  type FxTaxListQuery,
   type ListExchangeRatesQuery,
   type UpdateExchangeRateInput,
   type UpdateTaxCategoryInput,
@@ -62,16 +67,37 @@ export class AdminFxTaxService {
     };
   }
 
-  async listExchangeRates(query: ListExchangeRatesQuery): Promise<AdminExchangeRateDto[]> {
-    const rows = await this.prisma.exchangeRate.findMany({
-      where: {
-        ...(query.base_currency_code ? { baseCurrencyCode: query.base_currency_code } : {}),
-        ...(query.quote_currency_code ? { quoteCurrencyCode: query.quote_currency_code } : {}),
-      },
-      orderBy: [{ effectiveAt: 'desc' }, { id: 'desc' }],
-      take: 200,
-    });
-    return rows.map((r) => this.toExchangeRateDto(r));
+  async listExchangeRates(query: ListExchangeRatesQuery): Promise<AdminExchangeRatesPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.ExchangeRateWhereInput = {
+      ...(query.base_currency_code ? { baseCurrencyCode: query.base_currency_code } : {}),
+      ...(query.quote_currency_code ? { quoteCurrencyCode: query.quote_currency_code } : {}),
+      ...(q
+        ? {
+            OR: [
+              { baseCurrencyCode: { contains: q, mode: 'insensitive' } },
+              { quoteCurrencyCode: { contains: q, mode: 'insensitive' } },
+              { source: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.exchangeRate.count({ where }),
+      this.prisma.exchangeRate.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: [{ effectiveAt: 'desc' }, { id: 'desc' }],
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toExchangeRateDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createExchangeRate(
@@ -229,9 +255,32 @@ export class AdminFxTaxService {
     };
   }
 
-  async listTaxCategories(): Promise<AdminTaxCategoryDto[]> {
-    const rows = await this.prisma.taxCategory.findMany({ orderBy: { code: 'asc' } });
-    return rows.map((r) => this.toTaxCategoryDto(r));
+  async listTaxCategories(query: FxTaxListQuery): Promise<AdminTaxCategoriesPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.TaxCategoryWhereInput = q
+      ? {
+          OR: [
+            { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.taxCategory.count({ where }),
+      this.prisma.taxCategory.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: { code: 'asc' },
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toTaxCategoryDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createTaxCategory(
@@ -318,11 +367,33 @@ export class AdminFxTaxService {
     };
   }
 
-  async listTaxJurisdictions(): Promise<AdminTaxJurisdictionDto[]> {
-    const rows = await this.prisma.taxJurisdiction.findMany({
-      orderBy: [{ countryCode: 'asc' }, { code: 'asc' }],
-    });
-    return rows.map((r) => this.toJurisdictionDto(r));
+  async listTaxJurisdictions(query: FxTaxListQuery): Promise<AdminTaxJurisdictionsPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.TaxJurisdictionWhereInput = q
+      ? {
+          OR: [
+            { countryCode: { contains: q, mode: 'insensitive' } },
+            { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.taxJurisdiction.count({ where }),
+      this.prisma.taxJurisdiction.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        orderBy: [{ countryCode: 'asc' }, { code: 'asc' }],
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toJurisdictionDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createTaxJurisdiction(
@@ -475,15 +546,38 @@ export class AdminFxTaxService {
     };
   }
 
-  async listTaxRates(): Promise<AdminTaxRateDto[]> {
-    const rows = await this.prisma.taxRate.findMany({
-      include: {
-        taxCategory: { select: { code: true } },
-        jurisdiction: { select: { code: true } },
-      },
-      orderBy: [{ countryCode: 'asc' }, { validFrom: 'desc' }],
-    });
-    return rows.map((r) => this.toTaxRateDto(r));
+  async listTaxRates(query: FxTaxListQuery): Promise<AdminTaxRatesPageDto> {
+    const q = query.search?.trim();
+    const where: Prisma.TaxRateWhereInput = q
+      ? {
+          OR: [
+            { countryCode: { contains: q, mode: 'insensitive' } },
+            { taxType: { contains: q, mode: 'insensitive' } },
+            { taxCategory: { code: { contains: q, mode: 'insensitive' } } },
+            { jurisdiction: { code: { contains: q, mode: 'insensitive' } } },
+          ],
+        }
+      : {};
+    const skip = (query.page - 1) * query.page_size;
+    const [total, rows] = await Promise.all([
+      this.prisma.taxRate.count({ where }),
+      this.prisma.taxRate.findMany({
+        where,
+        skip,
+        take: query.page_size,
+        include: {
+          taxCategory: { select: { code: true } },
+          jurisdiction: { select: { code: true } },
+        },
+        orderBy: [{ countryCode: 'asc' }, { validFrom: 'desc' }],
+      }),
+    ]);
+    return {
+      items: rows.map((r) => this.toTaxRateDto(r)),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    };
   }
 
   async createTaxRate(rawActorId: string, input: CreateTaxRateInput): Promise<AdminTaxRateDto> {

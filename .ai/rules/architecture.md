@@ -15,3 +15,4 @@
 - Keep database access isolated in `src/database/` (`DatabaseModule`, `PrismaService`).
 - Modules must never import another module's internal repositories/helpers directly; communicate through exported NestJS providers.
 - Prefix HTTP routes with `/api/v1` globally (excluding Swagger docs at `/docs` if configured separately, or clearly documented).
+- **Server-Side Pagination:** Every paginated table/list endpoint must implement server-side pagination (`page`, `page_size` / `limit`, optional `search` / filters) using Prisma `count` + `skip` + `take` and returning `{ items, total, page, page_size }` (or `{ items, meta }`). Never implement client-side pagination or array slicing for paginated tables.

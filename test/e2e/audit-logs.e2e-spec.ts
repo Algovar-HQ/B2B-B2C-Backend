@@ -112,7 +112,11 @@ function createAuditLogsMockPrisma() {
           code: user.roleCode,
           name: user.roleCode,
           rolePermissions: user.isPlatformStaff
-            ? [{ permission: { code: 'users:read' } }, { permission: { code: 'roles:read' } }]
+            ? [
+                { permission: { code: 'users:read' } },
+                { permission: { code: 'roles:read' } },
+                { permission: { code: 'audit_logs:read' } },
+              ]
             : [],
         },
       },
@@ -132,6 +136,7 @@ function createAuditLogsMockPrisma() {
             rolePermissions: [
               { permission: { code: 'users:read' } },
               { permission: { code: 'roles:read' } },
+              { permission: { code: 'audit_logs:read' } },
             ],
           },
         }

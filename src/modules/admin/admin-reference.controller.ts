@@ -1,17 +1,31 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { AdminReferenceService } from './admin-reference.service';
 import {
+  AdminCountriesPageDto,
   AdminCountryDto,
   AdminCountryRegionDto,
+  AdminCountryRegionsPageDto,
+  AdminCurrenciesPageDto,
   AdminCurrencyDto,
   AdminDocumentTypeDto,
+  AdminDocumentTypesPageDto,
   AdminUnitDto,
+  AdminUnitsPageDto,
   type CreateCountryInput,
   createCountryRegionSchema,
   type CreateCountryRegionInput,
@@ -22,6 +36,8 @@ import {
   createDocumentTypeSchema,
   type CreateUnitInput,
   createUnitSchema,
+  type ReferenceListQuery,
+  referenceListQuerySchema,
   type UpdateCountryInput,
   type UpdateCountryRegionInput,
   updateCountryRegionSchema,
@@ -44,17 +60,17 @@ export class AdminReferenceController {
 
   // --- Currencies ---
   @Get('currencies')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List all currencies' })
-  @ApiResponse({ status: 200, type: [AdminCurrencyDto] })
-  listCurrencies(): Promise<AdminCurrencyDto[]> {
-    return this.referenceService.listCurrencies();
+  @Permissions('reference:read')
+  @ApiOperation({ summary: 'List currencies (paginated)' })
+  @ApiResponse({ status: 200, type: AdminCurrenciesPageDto })
+  listCurrencies(
+    @Query(new ZodValidationPipe(referenceListQuerySchema)) query: ReferenceListQuery,
+  ): Promise<AdminCurrenciesPageDto> {
+    return this.referenceService.listCurrencies(query);
   }
 
   @Post('currencies')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Create a currency' })
   @ApiResponse({ status: 201, type: AdminCurrencyDto })
   createCurrency(
@@ -65,8 +81,7 @@ export class AdminReferenceController {
   }
 
   @Patch('currencies/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Update a currency or switch base currency' })
   @ApiResponse({ status: 200, type: AdminCurrencyDto })
   updateCurrency(
@@ -78,8 +93,7 @@ export class AdminReferenceController {
   }
 
   @Delete('currencies/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Delete an unused non-base currency' })
   deleteCurrency(
     @Param('code') code: string,
@@ -90,17 +104,17 @@ export class AdminReferenceController {
 
   // --- Countries ---
   @Get('countries')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List all countries' })
-  @ApiResponse({ status: 200, type: [AdminCountryDto] })
-  listCountries(): Promise<AdminCountryDto[]> {
-    return this.referenceService.listCountries();
+  @Permissions('reference:read')
+  @ApiOperation({ summary: 'List countries (paginated)' })
+  @ApiResponse({ status: 200, type: AdminCountriesPageDto })
+  listCountries(
+    @Query(new ZodValidationPipe(referenceListQuerySchema)) query: ReferenceListQuery,
+  ): Promise<AdminCountriesPageDto> {
+    return this.referenceService.listCountries(query);
   }
 
   @Post('countries')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Create a country' })
   @ApiResponse({ status: 201, type: AdminCountryDto })
   createCountry(
@@ -111,8 +125,7 @@ export class AdminReferenceController {
   }
 
   @Patch('countries/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Update a country' })
   @ApiResponse({ status: 200, type: AdminCountryDto })
   updateCountry(
@@ -124,8 +137,7 @@ export class AdminReferenceController {
   }
 
   @Delete('countries/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Delete an unused country' })
   deleteCountry(
     @Param('code') code: string,
@@ -136,17 +148,18 @@ export class AdminReferenceController {
 
   // --- Country Regions ---
   @Get('countries/:code/regions')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List regions/states/provinces for a country' })
-  @ApiResponse({ status: 200, type: [AdminCountryRegionDto] })
-  listCountryRegions(@Param('code') code: string): Promise<AdminCountryRegionDto[]> {
-    return this.referenceService.listCountryRegions(code);
+  @Permissions('reference:read')
+  @ApiOperation({ summary: 'List regions/states/provinces for a country (paginated)' })
+  @ApiResponse({ status: 200, type: AdminCountryRegionsPageDto })
+  listCountryRegions(
+    @Param('code') code: string,
+    @Query(new ZodValidationPipe(referenceListQuerySchema)) query: ReferenceListQuery,
+  ): Promise<AdminCountryRegionsPageDto> {
+    return this.referenceService.listCountryRegions(code, query);
   }
 
   @Post('countries/:code/regions')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Add a region/state/province to a country' })
   @ApiResponse({ status: 201, type: AdminCountryRegionDto })
   createCountryRegion(
@@ -158,8 +171,7 @@ export class AdminReferenceController {
   }
 
   @Patch('countries/:code/regions/:regionId')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Update a country region' })
   @ApiResponse({ status: 200, type: AdminCountryRegionDto })
   updateCountryRegion(
@@ -172,8 +184,7 @@ export class AdminReferenceController {
   }
 
   @Delete('countries/:code/regions/:regionId')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Delete an unused country region' })
   deleteCountryRegion(
     @Param('code') code: string,
@@ -185,17 +196,17 @@ export class AdminReferenceController {
 
   // --- Units ---
   @Get('units')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List all measurement units' })
-  @ApiResponse({ status: 200, type: [AdminUnitDto] })
-  listUnits(): Promise<AdminUnitDto[]> {
-    return this.referenceService.listUnits();
+  @Permissions('reference:read')
+  @ApiOperation({ summary: 'List measurement units (paginated)' })
+  @ApiResponse({ status: 200, type: AdminUnitsPageDto })
+  listUnits(
+    @Query(new ZodValidationPipe(referenceListQuerySchema)) query: ReferenceListQuery,
+  ): Promise<AdminUnitsPageDto> {
+    return this.referenceService.listUnits(query);
   }
 
   @Post('units')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Create a measurement unit' })
   @ApiResponse({ status: 201, type: AdminUnitDto })
   createUnit(
@@ -206,8 +217,7 @@ export class AdminReferenceController {
   }
 
   @Patch('units/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Update a measurement unit' })
   @ApiResponse({ status: 200, type: AdminUnitDto })
   updateUnit(
@@ -219,8 +229,7 @@ export class AdminReferenceController {
   }
 
   @Delete('units/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Delete a measurement unit' })
   deleteUnit(
     @Param('code') code: string,
@@ -231,17 +240,17 @@ export class AdminReferenceController {
 
   // --- Document Types ---
   @Get('document-types')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List all KYC/KYB document types' })
-  @ApiResponse({ status: 200, type: [AdminDocumentTypeDto] })
-  listDocumentTypes(): Promise<AdminDocumentTypeDto[]> {
-    return this.referenceService.listDocumentTypes();
+  @Permissions('reference:read')
+  @ApiOperation({ summary: 'List KYC/KYB document types (paginated)' })
+  @ApiResponse({ status: 200, type: AdminDocumentTypesPageDto })
+  listDocumentTypes(
+    @Query(new ZodValidationPipe(referenceListQuerySchema)) query: ReferenceListQuery,
+  ): Promise<AdminDocumentTypesPageDto> {
+    return this.referenceService.listDocumentTypes(query);
   }
 
   @Post('document-types')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Create a KYC/KYB document type' })
   @ApiResponse({ status: 201, type: AdminDocumentTypeDto })
   createDocumentType(
@@ -252,8 +261,7 @@ export class AdminReferenceController {
   }
 
   @Patch('document-types/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Update a KYC/KYB document type' })
   @ApiResponse({ status: 200, type: AdminDocumentTypeDto })
   updateDocumentType(
@@ -265,8 +273,7 @@ export class AdminReferenceController {
   }
 
   @Delete('document-types/:code')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('reference:write')
   @ApiOperation({ summary: 'Delete an unused document type' })
   deleteDocumentType(
     @Param('code') code: string,

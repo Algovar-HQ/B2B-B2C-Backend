@@ -18,6 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
@@ -105,6 +106,7 @@ export class CompaniesController {
 
   @Patch(':id/verify')
   @Roles('super_admin', 'platform_admin')
+  @Permissions('company:write')
   @ApiOperation({ summary: 'Approve or reject company verification (platform admin only)' })
   @ApiBody({ type: VerifyCompanyDto })
   @ApiResponse({ status: 200, type: CompanyDto })

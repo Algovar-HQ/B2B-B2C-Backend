@@ -94,6 +94,8 @@ function createFxTaxMockPrisma() {
           rolePermissions: [
             { permission: { code: 'roles:read' } },
             { permission: { code: 'roles:write' } },
+            { permission: { code: 'fx_tax:read' } },
+            { permission: { code: 'fx_tax:write' } },
           ],
         },
       },
@@ -112,6 +114,8 @@ function createFxTaxMockPrisma() {
         rolePermissions: [
           { permission: { code: 'roles:read' } },
           { permission: { code: 'roles:write' } },
+          { permission: { code: 'fx_tax:read' } },
+          { permission: { code: 'fx_tax:write' } },
         ],
       },
     },
@@ -150,6 +154,8 @@ function createFxTaxMockPrisma() {
             rolePermissions: [
               { permission: { code: 'roles:read' } },
               { permission: { code: 'roles:write' } },
+              { permission: { code: 'fx_tax:read' } },
+              { permission: { code: 'fx_tax:write' } },
             ],
           },
         }),

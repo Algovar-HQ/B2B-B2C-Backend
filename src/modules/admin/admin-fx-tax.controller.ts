@@ -12,15 +12,18 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { AdminFxTaxService } from './admin-fx-tax.service';
 import {
   AdminExchangeRateDto,
+  AdminExchangeRatesPageDto,
+  AdminTaxCategoriesPageDto,
   AdminTaxCategoryDto,
   AdminTaxJurisdictionDto,
+  AdminTaxJurisdictionsPageDto,
   AdminTaxRateDto,
+  AdminTaxRatesPageDto,
   type CreateExchangeRateInput,
   createExchangeRateSchema,
   type CreateTaxCategoryInput,
@@ -29,6 +32,8 @@ import {
   createTaxJurisdictionSchema,
   type CreateTaxRateInput,
   createTaxRateSchema,
+  type FxTaxListQuery,
+  fxTaxListQuerySchema,
   type ListExchangeRatesQuery,
   listExchangeRatesQuerySchema,
   type UpdateExchangeRateInput,
@@ -51,19 +56,17 @@ export class AdminFxTaxController {
 
   // --- Exchange Rates ---
   @Get('exchange-rates')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List exchange rates and FX history' })
-  @ApiResponse({ status: 200, type: [AdminExchangeRateDto] })
+  @Permissions('fx_tax:read')
+  @ApiOperation({ summary: 'List exchange rates and FX history (paginated)' })
+  @ApiResponse({ status: 200, type: AdminExchangeRatesPageDto })
   listExchangeRates(
     @Query(new ZodValidationPipe(listExchangeRatesQuerySchema)) query: ListExchangeRatesQuery,
-  ): Promise<AdminExchangeRateDto[]> {
+  ): Promise<AdminExchangeRatesPageDto> {
     return this.fxTaxService.listExchangeRates(query);
   }
 
   @Post('exchange-rates')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Record a new exchange rate entry' })
   @ApiResponse({ status: 201, type: AdminExchangeRateDto })
   createExchangeRate(
@@ -74,8 +77,7 @@ export class AdminFxTaxController {
   }
 
   @Patch('exchange-rates/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Update an exchange rate entry' })
   updateExchangeRate(
     @Param('id') id: string,
@@ -86,8 +88,7 @@ export class AdminFxTaxController {
   }
 
   @Delete('exchange-rates/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Delete an exchange rate entry' })
   deleteExchangeRate(
     @Param('id') id: string,
@@ -98,17 +99,17 @@ export class AdminFxTaxController {
 
   // --- Tax Categories ---
   @Get('tax-categories')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List tax categories' })
-  @ApiResponse({ status: 200, type: [AdminTaxCategoryDto] })
-  listTaxCategories(): Promise<AdminTaxCategoryDto[]> {
-    return this.fxTaxService.listTaxCategories();
+  @Permissions('fx_tax:read')
+  @ApiOperation({ summary: 'List tax categories (paginated)' })
+  @ApiResponse({ status: 200, type: AdminTaxCategoriesPageDto })
+  listTaxCategories(
+    @Query(new ZodValidationPipe(fxTaxListQuerySchema)) query: FxTaxListQuery,
+  ): Promise<AdminTaxCategoriesPageDto> {
+    return this.fxTaxService.listTaxCategories(query);
   }
 
   @Post('tax-categories')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Create a tax category' })
   @ApiResponse({ status: 201, type: AdminTaxCategoryDto })
   createTaxCategory(
@@ -119,8 +120,7 @@ export class AdminFxTaxController {
   }
 
   @Patch('tax-categories/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Update a tax category' })
   @ApiResponse({ status: 200, type: AdminTaxCategoryDto })
   updateTaxCategory(
@@ -132,8 +132,7 @@ export class AdminFxTaxController {
   }
 
   @Delete('tax-categories/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Delete an unused tax category' })
   deleteTaxCategory(
     @Param('id') id: string,
@@ -144,17 +143,17 @@ export class AdminFxTaxController {
 
   // --- Tax Jurisdictions ---
   @Get('tax-jurisdictions')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List tax jurisdictions' })
-  @ApiResponse({ status: 200, type: [AdminTaxJurisdictionDto] })
-  listTaxJurisdictions(): Promise<AdminTaxJurisdictionDto[]> {
-    return this.fxTaxService.listTaxJurisdictions();
+  @Permissions('fx_tax:read')
+  @ApiOperation({ summary: 'List tax jurisdictions (paginated)' })
+  @ApiResponse({ status: 200, type: AdminTaxJurisdictionsPageDto })
+  listTaxJurisdictions(
+    @Query(new ZodValidationPipe(fxTaxListQuerySchema)) query: FxTaxListQuery,
+  ): Promise<AdminTaxJurisdictionsPageDto> {
+    return this.fxTaxService.listTaxJurisdictions(query);
   }
 
   @Post('tax-jurisdictions')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Create a tax jurisdiction' })
   @ApiResponse({ status: 201, type: AdminTaxJurisdictionDto })
   createTaxJurisdiction(
@@ -165,8 +164,7 @@ export class AdminFxTaxController {
   }
 
   @Patch('tax-jurisdictions/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Update a tax jurisdiction' })
   @ApiResponse({ status: 200, type: AdminTaxJurisdictionDto })
   updateTaxJurisdiction(
@@ -178,8 +176,7 @@ export class AdminFxTaxController {
   }
 
   @Delete('tax-jurisdictions/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Delete an unused tax jurisdiction' })
   deleteTaxJurisdiction(
     @Param('id') id: string,
@@ -190,17 +187,17 @@ export class AdminFxTaxController {
 
   // --- Tax Rates ---
   @Get('tax-rates')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:read')
-  @ApiOperation({ summary: 'List tax rates across jurisdictions' })
-  @ApiResponse({ status: 200, type: [AdminTaxRateDto] })
-  listTaxRates(): Promise<AdminTaxRateDto[]> {
-    return this.fxTaxService.listTaxRates();
+  @Permissions('fx_tax:read')
+  @ApiOperation({ summary: 'List tax rates across jurisdictions (paginated)' })
+  @ApiResponse({ status: 200, type: AdminTaxRatesPageDto })
+  listTaxRates(
+    @Query(new ZodValidationPipe(fxTaxListQuerySchema)) query: FxTaxListQuery,
+  ): Promise<AdminTaxRatesPageDto> {
+    return this.fxTaxService.listTaxRates(query);
   }
 
   @Post('tax-rates')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Create a tax rate' })
   @ApiResponse({ status: 201, type: AdminTaxRateDto })
   createTaxRate(
@@ -211,8 +208,7 @@ export class AdminFxTaxController {
   }
 
   @Patch('tax-rates/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Update a tax rate' })
   @ApiResponse({ status: 200, type: AdminTaxRateDto })
   updateTaxRate(
@@ -224,8 +220,7 @@ export class AdminFxTaxController {
   }
 
   @Delete('tax-rates/:id')
-  @Roles('super_admin', 'platform_admin')
-  @Permissions('roles:write')
+  @Permissions('fx_tax:write')
   @ApiOperation({ summary: 'Delete a tax rate' })
   deleteTaxRate(
     @Param('id') id: string,
