@@ -23,6 +23,7 @@ import {
   type CreateBrandInput,
   type CreateCategoryInput,
   type PutCategoryAttributesInput,
+  type ReorderCategoriesInput,
   type UpdateAttributeInput,
   type UpdateAttributeOptionInput,
   type UpdateBrandInput,
@@ -291,6 +292,46 @@ export class AdminTaxonomyService {
     });
 
     return { message: 'Category deleted successfully' };
+  }
+
+  async reorderCategories(
+    rawActorId: string,
+    input: ReorderCategoriesInput,
+  ): Promise<AdminCategoryDto[]> {
+    const actorUserId = BigInt(rawActorId);
+    const parentId = input.parent_id ? this.parseId(input.parent_id, 'parent category') : null;
+    const uniqueIds = Array.from(new Set(input.ordered_ids)).map((id) => BigInt(id));
+
+    await this.prisma.$transaction(async (tx) => {
+      const siblings = await tx.category.findMany({
+        where: { id: { in: uniqueIds }, parentId },
+        select: { id: true },
+      });
+      if (siblings.length !== uniqueIds.length) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'All reordered categories must exist under the same parent category',
+        });
+      }
+
+      for (let i = 0; i < uniqueIds.length; i++) {
+        await tx.category.update({
+          where: { id: uniqueIds[i] },
+          data: { sortOrder: i },
+        });
+      }
+    });
+
+    await this.auditLog?.record({
+      actorUserId,
+      action: 'ADMIN_CATEGORIES_REORDERED',
+      entityType: 'category',
+      entityId: input.parent_id ?? 'root',
+      newValues: { ordered_ids: input.ordered_ids },
+    });
+
+    return this.listCategories();
   }
 
   // ======================== BRANDS ========================

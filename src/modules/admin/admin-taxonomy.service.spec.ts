@@ -243,4 +243,28 @@ describe('AdminTaxonomyService', () => {
       }),
     ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
   });
+
+  it('reorders sibling categories atomically', async () => {
+    prismaMock.category.findMany
+      .mockResolvedValueOnce([{ id: 2n }, { id: 1n }] as never)
+      .mockResolvedValueOnce([] as never);
+    prismaMock.category.update.mockResolvedValue({} as never);
+
+    await service.reorderCategories('1', {
+      parent_id: null,
+      ordered_ids: ['2', '1'],
+    });
+
+    expect(prismaMock.category.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 2n },
+      data: { sortOrder: 0 },
+    });
+    expect(prismaMock.category.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 1n },
+      data: { sortOrder: 1 },
+    });
+    expect(auditLogMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'ADMIN_CATEGORIES_REORDERED' }),
+    );
+  });
 });

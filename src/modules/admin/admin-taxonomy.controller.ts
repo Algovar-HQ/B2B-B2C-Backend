@@ -53,6 +53,9 @@ import {
   PutCategoryAttributesDto,
   type PutCategoryAttributesInput,
   putCategoryAttributesSchema,
+  ReorderCategoriesDto,
+  type ReorderCategoriesInput,
+  reorderCategoriesSchema,
   TaxonomyImageUploadDto,
   UpdateAttributeDto,
   type UpdateAttributeInput,
@@ -95,6 +98,17 @@ export class AdminTaxonomyController {
     @Body(new ZodValidationPipe(createCategorySchema)) body: CreateCategoryInput,
   ): Promise<AdminCategoryDto> {
     return this.taxonomyService.createCategory(admin.id, body);
+  }
+
+  @Patch('categories/reorder')
+  @ApiOperation({ summary: 'Reorder sibling categories under a parent' })
+  @ApiBody({ type: ReorderCategoriesDto })
+  @ApiResponse({ status: 200, type: [AdminCategoryDto] })
+  reorderCategories(
+    @CurrentUser() admin: AuthenticatedUser,
+    @Body(new ZodValidationPipe(reorderCategoriesSchema)) body: ReorderCategoriesInput,
+  ): Promise<AdminCategoryDto[]> {
+    return this.taxonomyService.reorderCategories(admin.id, body);
   }
 
   @Patch('categories/:id')

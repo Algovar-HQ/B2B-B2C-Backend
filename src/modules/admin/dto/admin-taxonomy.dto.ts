@@ -43,6 +43,21 @@ export const updateCategorySchema = z
 
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 
+export const reorderCategoriesSchema = z.object({
+  parent_id: z.string().regex(/^\d+$/).nullable(),
+  ordered_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(500),
+});
+
+export type ReorderCategoriesInput = z.infer<typeof reorderCategoriesSchema>;
+
+export class ReorderCategoriesDto {
+  @ApiPropertyOptional({ example: null, nullable: true })
+  parent_id!: string | null;
+
+  @ApiProperty({ type: [String], example: ['2', '1', '3'] })
+  ordered_ids!: string[];
+}
+
 export class CreateCategoryDto {
   @ApiPropertyOptional({ example: '1', nullable: true })
   parent_id?: string | null;
