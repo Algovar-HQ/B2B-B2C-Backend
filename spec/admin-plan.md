@@ -111,10 +111,10 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **Prerequisites:** Step 5 (`AD-05`)
 - **SQL Tables:** `exchange_rates`, `currencies`, `tax_categories`, `tax_jurisdictions`, `tax_rates`
 - **Checklist:**
-  - [ ] `AD-06` Exchange rates CRUD & history (`GET/POST /admin/exchange-rates` — `base_currency_code`, `quote_currency_code`, `rate > 0`, `effective_at`, `source`)
-  - [ ] `AD-07` Tax categories CRUD (`GET/POST/PATCH /admin/tax-categories` — e.g. `standard`, `reduced`, `zero`, `exempt`)
-  - [ ] `AD-07` Tax jurisdictions CRUD (`GET/POST/PATCH /admin/tax-jurisdictions` — `country_code`, optional `region_id` via composite FK `(region_id, country_code)`)
-  - [ ] `AD-07` Tax rates CRUD (`GET/POST/PATCH /admin/tax-rates` — `tax_category_id`, `jurisdiction_id`, `tax_type` [`VAT`, `GST`, `SALES_TAX`, `WITHHOLDING`, `CUSTOMS`, `OTHER`], `rate`, `is_inclusive`, `reverse_charge`, `valid_from`, `valid_to`, `is_active`)
+  - [x] `AD-06` Exchange rates CRUD & history (`GET/POST /admin/exchange-rates` — `base_currency_code`, `quote_currency_code`, `rate > 0`, `effective_at`, `source`)
+  - [x] `AD-07` Tax categories CRUD (`GET/POST/PATCH /admin/tax-categories` — e.g. `standard`, `reduced`, `zero`, `exempt`)
+  - [x] `AD-07` Tax jurisdictions CRUD (`GET/POST/PATCH /admin/tax-jurisdictions` — `country_code`, optional `region_id` via composite FK `(region_id, country_code)`)
+  - [x] `AD-07` Tax rates CRUD (`GET/POST/PATCH /admin/tax-rates` — `tax_category_id`, `jurisdiction_id`, `tax_type` [`VAT`, `GST`, `SALES_TAX`, `WITHHOLDING`, `CUSTOMS`, `OTHER`], `rate`, `is_inclusive`, `reverse_charge`, `valid_from`, `valid_to`, `is_active`)
 
 ---
 

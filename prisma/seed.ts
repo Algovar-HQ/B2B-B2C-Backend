@@ -474,6 +474,20 @@ async function main(): Promise<void> {
       });
     }
 
+    const taxCategories = [
+      { code: 'standard', name: 'Standard Rate' },
+      { code: 'reduced', name: 'Reduced Rate' },
+      { code: 'zero', name: 'Zero Rated' },
+      { code: 'exempt', name: 'Tax Exempt' },
+    ];
+    for (const category of taxCategories) {
+      await prisma.taxCategory.upsert({
+        where: { code: category.code },
+        update: { name: category.name },
+        create: category,
+      });
+    }
+
     const defaultPlatformSettings = [
       {
         key: 'site.general',

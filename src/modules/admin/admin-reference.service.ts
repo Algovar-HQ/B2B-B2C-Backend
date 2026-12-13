@@ -708,4 +708,227 @@ export class AdminReferenceService {
 
     return this.toDocumentTypeDto(updated);
   }
+
+  // ======================== DELETIONS WITH DEPENDENCY CHECKS ========================
+
+  private throwDependencyConflict(entityLabel: string, deps: Array<[string, number]>): never {
+    const active = deps.filter(([, count]) => count > 0).map(([name, count]) => `${count} ${name}`);
+    throw new AppException({
+      statusCode: HttpStatus.CONFLICT,
+      code: ErrorCode.CONFLICT,
+      message: `Cannot delete ${entityLabel} because it is referenced by ${active.join(', ')}`,
+    });
+  }
+
+  async deleteCurrency(rawCode: string, rawActorId: string): Promise<{ message: string }> {
+    const code = rawCode.trim().toUpperCase();
+    const actorUserId = BigInt(rawActorId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.currency.findUnique({ where: { code } });
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: `Currency "${code}" not found`,
+        });
+      }
+      if (existing.isBase) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: 'Cannot delete the base currency. Set another base currency first.',
+        });
+      }
+
+      const [countries, companies, sellers, b2bSellers, payouts, fxBase, fxQuote] =
+        await Promise.all([
+          tx.country.count({ where: { defaultCurrencyCode: code } }),
+          tx.company.count({ where: { defaultCurrencyCode: code } }),
+          tx.seller.count({ where: { defaultCurrencyCode: code } }),
+          tx.seller.count({ where: { b2bMinOrderCurrencyCode: code } }),
+          tx.sellerPayoutMethod.count({ where: { accountCurrencyCode: code } }),
+          tx.exchangeRate.count({ where: { baseCurrencyCode: code } }),
+          tx.exchangeRate.count({ where: { quoteCurrencyCode: code } }),
+        ]);
+
+      const total = countries + companies + sellers + b2bSellers + payouts + fxBase + fxQuote;
+      if (total > 0) {
+        this.throwDependencyConflict(`currency "${code}"`, [
+          ['country(ies)', countries],
+          ['company(ies)', companies],
+          ['seller(s)', sellers + b2bSellers],
+          ['payout method(s)', payouts],
+          ['exchange rate(s)', fxBase + fxQuote],
+        ]);
+      }
+
+      await tx.currency.delete({ where: { code } });
+    });
+
+    await this.auditLog?.record({
+      actorUserId,
+      action: 'ADMIN_CURRENCY_DELETED',
+      entityType: 'currency',
+      entityId: code,
+    });
+    return { message: 'Currency deleted successfully' };
+  }
+
+  async deleteCountry(rawCode: string, rawActorId: string): Promise<{ message: string }> {
+    const code = rawCode.trim().toUpperCase();
+    const actorUserId = BigInt(rawActorId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.country.findUnique({ where: { code } });
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: `Country "${code}" not found`,
+        });
+      }
+
+      const [regions, users, companies, sellers, payouts, docTypes, jurisdictions, taxRates] =
+        await Promise.all([
+          tx.countryRegion.count({ where: { countryCode: code } }),
+          tx.user.count({ where: { OR: [{ countryCode: code }, { phoneCountryCode: code }] } }),
+          tx.company.count({ where: { countryCode: code } }),
+          tx.seller.count({ where: { countryCode: code } }),
+          tx.sellerPayoutMethod.count({ where: { bankCountryCode: code } }),
+          tx.documentType.count({ where: { countryCode: code } }),
+          tx.taxJurisdiction.count({ where: { countryCode: code } }),
+          tx.taxRate.count({ where: { countryCode: code } }),
+        ]);
+
+      const total =
+        regions + users + companies + sellers + payouts + docTypes + jurisdictions + taxRates;
+      if (total > 0) {
+        this.throwDependencyConflict(`country "${code}"`, [
+          ['region(s)', regions],
+          ['user(s)', users],
+          ['company(ies)', companies],
+          ['seller(s)', sellers],
+          ['payout method(s)', payouts],
+          ['document type(s)', docTypes],
+          ['tax jurisdiction(s)', jurisdictions],
+          ['tax rate(s)', taxRates],
+        ]);
+      }
+
+      await tx.country.delete({ where: { code } });
+    });
+
+    await this.auditLog?.record({
+      actorUserId,
+      action: 'ADMIN_COUNTRY_DELETED',
+      entityType: 'country',
+      entityId: code,
+    });
+    return { message: 'Country deleted successfully' };
+  }
+
+  async deleteCountryRegion(
+    rawCountryCode: string,
+    rawRegionId: string,
+    rawActorId: string,
+  ): Promise<{ message: string }> {
+    const countryCode = rawCountryCode.trim().toUpperCase();
+    if (!/^\d+$/.test(rawRegionId)) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Invalid region ID format',
+      });
+    }
+    const regionId = BigInt(rawRegionId);
+    const actorUserId = BigInt(rawActorId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.countryRegion.findUnique({ where: { id: regionId } });
+      if (!existing || existing.countryCode !== countryCode) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'Country region not found',
+        });
+      }
+
+      const jurisdictions = await tx.taxJurisdiction.count({ where: { regionId } });
+      if (jurisdictions > 0) {
+        this.throwDependencyConflict(`region "${existing.code}"`, [
+          ['tax jurisdiction(s)', jurisdictions],
+        ]);
+      }
+
+      await tx.countryRegion.delete({ where: { id: regionId } });
+    });
+
+    await this.auditLog?.record({
+      actorUserId,
+      action: 'ADMIN_COUNTRY_REGION_DELETED',
+      entityType: 'country_region',
+      entityId: rawRegionId,
+    });
+    return { message: 'Country region deleted successfully' };
+  }
+
+  async deleteUnit(rawCode: string, rawActorId: string): Promise<{ message: string }> {
+    const code = rawCode.trim().toLowerCase();
+    const actorUserId = BigInt(rawActorId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.unit.findUnique({ where: { code } });
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: `Unit "${code}" not found`,
+        });
+      }
+
+      await tx.unit.delete({ where: { code } });
+    });
+
+    await this.auditLog?.record({
+      actorUserId,
+      action: 'ADMIN_UNIT_DELETED',
+      entityType: 'unit',
+      entityId: code,
+    });
+    return { message: 'Unit deleted successfully' };
+  }
+
+  async deleteDocumentType(rawCode: string, rawActorId: string): Promise<{ message: string }> {
+    const code = rawCode.trim().toLowerCase();
+    const actorUserId = BigInt(rawActorId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.documentType.findUnique({ where: { code } });
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: `Document type "${code}" not found`,
+        });
+      }
+
+      const documents = await tx.document.count({ where: { documentTypeCode: code } });
+      if (documents > 0) {
+        this.throwDependencyConflict(`document type "${code}"`, [
+          ['uploaded document(s)', documents],
+        ]);
+      }
+
+      await tx.documentType.delete({ where: { code } });
+    });
+
+    await this.auditLog?.record({
+      actorUserId,
+      action: 'ADMIN_DOCUMENT_TYPE_DELETED',
+      entityType: 'document_type',
+      entityId: code,
+    });
+    return { message: 'Document type deleted successfully' };
+  }
 }

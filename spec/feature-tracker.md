@@ -29,8 +29,8 @@
 | **Part 1 — Shared Platform Foundation** | [`implementation-plan.md`](./implementation-plan.md) | 12 | 6 | 0 | 6 |
 | **Part 2 — User & Wholesale Buyer (B2C & B2B)** | [`buyer-plan.md`](./buyer-plan.md) | 28 | 2 | 1 | 25 |
 | **Part 3 — Seller & Wholesaler Portal** | [`seller-plan.md`](./seller-plan.md) | 22 | 2 | 2 | 18 |
-| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 7 | 1 | 17 |
-| **Total** | — | **87** | **17** | **4** | **66** |
+| **Part 4 — Admin & Platform Operations** | [`admin-plan.md`](./admin-plan.md) | 25 | 9 | 1 | 15 |
+| **Total** | — | **87** | **19** | **4** | **64** |
 
 ### Milestone Execution Progress (`M0` → `M15`)
 
@@ -150,8 +150,8 @@
 | `[~]` | `AD-03` | `M0` | Company KYB Verification, Seller KYC Verification & Document Approval Queue | `AD-01`, `SH-06`, `BY-03`, `SL-01` | `companies`, `sellers`, `seller_verifications`, `documents` | Verify endpoints done; unified pending-queue listing endpoints pending |
 | `[x]` | `AD-04` | `M0` | Admin Audit Log Explorer & Filtering API (`[Default Admin Feature]`) | `AD-01`, `SH-04` | `audit_logs` | `src/modules/audit/` (`AuditLogsController`, `AuditLogService`) |
 | `[x]` | `AD-05` | `M1` | Admin Reference Data CRUD (Locales, Currencies, Countries, Country Regions, Units, Document Types) | `AD-01` | `locales`, `currencies`, `countries`, `country_regions`, `units`, `document_types` | `src/modules/admin/` (`AdminLocalesController`, `AdminReferenceController`) |
-| `[ ]` | `AD-06` | `M1` | Admin Exchange Rates Management & Base Currency Controls | `AD-05` | `exchange_rates`, `currencies` | `reference` / `fx` module |
-| `[ ]` | `AD-07` | `M1` | Admin Tax Categories, Tax Jurisdictions & Tax Rates Management | `AD-05` | `tax_categories`, `tax_jurisdictions`, `tax_rates` | `tax` module |
+| `[x]` | `AD-06` | `M1` | Admin Exchange Rates Management & Base Currency Controls | `AD-05` | `exchange_rates`, `currencies` | `src/modules/admin/` (`AdminFxTaxController`, `AdminFxTaxService`) |
+| `[x]` | `AD-07` | `M1` | Admin Tax Categories, Tax Jurisdictions & Tax Rates Management | `AD-05` | `tax_categories`, `tax_jurisdictions`, `tax_rates` | `src/modules/admin/` (`AdminFxTaxController`, `AdminFxTaxService`) |
 | `[x]` | `AD-08A` | `M1` | Admin Platform Settings & System Configuration CRUD (`[Default Admin Feature]`) | `AD-01`, `AD-04` | `platform_settings`, `audit_logs` | `src/modules/admin/` (`AdminSettingsController`, `AdminSettingsService`) |
 | `[ ]` | `AD-08B` | `M1` / `M2` | Admin Entity Translations & Notification Templates CRUD | `AD-05` | `translations`, `notification_templates` | `translations` + `notifications` |
 | `[ ]` | `AD-09` | `M3` | Admin Category Tree & Category-Attribute Schema Management | `AD-07` | `categories`, `category_attributes` | `catalog` module |

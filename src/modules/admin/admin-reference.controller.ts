@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
@@ -77,6 +77,17 @@ export class AdminReferenceController {
     return this.referenceService.updateCurrency(code, admin.id, body);
   }
 
+  @Delete('currencies/:code')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('roles:write')
+  @ApiOperation({ summary: 'Delete an unused non-base currency' })
+  deleteCurrency(
+    @Param('code') code: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<{ message: string }> {
+    return this.referenceService.deleteCurrency(code, admin.id);
+  }
+
   // --- Countries ---
   @Get('countries')
   @Roles('super_admin', 'platform_admin')
@@ -110,6 +121,17 @@ export class AdminReferenceController {
     @Body(new ZodValidationPipe(updateCountrySchema)) body: UpdateCountryInput,
   ): Promise<AdminCountryDto> {
     return this.referenceService.updateCountry(code, admin.id, body);
+  }
+
+  @Delete('countries/:code')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('roles:write')
+  @ApiOperation({ summary: 'Delete an unused country' })
+  deleteCountry(
+    @Param('code') code: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<{ message: string }> {
+    return this.referenceService.deleteCountry(code, admin.id);
   }
 
   // --- Country Regions ---
@@ -149,6 +171,18 @@ export class AdminReferenceController {
     return this.referenceService.updateCountryRegion(code, regionId, admin.id, body);
   }
 
+  @Delete('countries/:code/regions/:regionId')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('roles:write')
+  @ApiOperation({ summary: 'Delete an unused country region' })
+  deleteCountryRegion(
+    @Param('code') code: string,
+    @Param('regionId') regionId: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<{ message: string }> {
+    return this.referenceService.deleteCountryRegion(code, regionId, admin.id);
+  }
+
   // --- Units ---
   @Get('units')
   @Roles('super_admin', 'platform_admin')
@@ -184,6 +218,17 @@ export class AdminReferenceController {
     return this.referenceService.updateUnit(code, admin.id, body);
   }
 
+  @Delete('units/:code')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('roles:write')
+  @ApiOperation({ summary: 'Delete a measurement unit' })
+  deleteUnit(
+    @Param('code') code: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<{ message: string }> {
+    return this.referenceService.deleteUnit(code, admin.id);
+  }
+
   // --- Document Types ---
   @Get('document-types')
   @Roles('super_admin', 'platform_admin')
@@ -217,5 +262,16 @@ export class AdminReferenceController {
     @Body(new ZodValidationPipe(updateDocumentTypeSchema)) body: UpdateDocumentTypeInput,
   ): Promise<AdminDocumentTypeDto> {
     return this.referenceService.updateDocumentType(code, admin.id, body);
+  }
+
+  @Delete('document-types/:code')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('roles:write')
+  @ApiOperation({ summary: 'Delete an unused document type' })
+  deleteDocumentType(
+    @Param('code') code: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<{ message: string }> {
+    return this.referenceService.deleteDocumentType(code, admin.id);
   }
 }

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { MulterModule } from '@nestjs/platform-express';
 import { AVATAR_MAX_FILE_BYTES } from '../documents/utils/file-validation.util';
 import { UsersModule } from '../users/users.module';
+import { AdminFxTaxController } from './admin-fx-tax.controller';
+import { AdminFxTaxService } from './admin-fx-tax.service';
 import { AdminLocalesController } from './admin-locales.controller';
 import { AdminLocalesService } from './admin-locales.service';
 import { AdminProfileController } from './admin-profile.controller';
@@ -30,6 +32,7 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminSettingsController,
     AdminLocalesController,
     AdminReferenceController,
+    AdminFxTaxController,
   ],
   providers: [
     AdminProfileService,
@@ -37,6 +40,7 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminSettingsService,
     AdminLocalesService,
     AdminReferenceService,
+    AdminFxTaxService,
     PlatformStaffGuard,
   ],
   exports: [
@@ -45,6 +49,7 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminSettingsService,
     AdminLocalesService,
     AdminReferenceService,
+    AdminFxTaxService,
     PlatformStaffGuard,
   ],
 })
