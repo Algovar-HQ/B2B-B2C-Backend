@@ -296,6 +296,26 @@ async function main(): Promise<void> {
         allowedScopes: ['platform'],
       },
       {
+        code: 'moderation:read',
+        description: 'Read seller listings, product Q&A, and review moderation queues',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'moderation:write',
+        description: 'Moderate seller listings, product Q&A, and customer reviews',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'shipping:read',
+        description: 'Read global carriers, shipping zones, methods, and rates',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'shipping:write',
+        description: 'Manage global carriers, shipping zones, methods, and rates',
+        allowedScopes: ['platform'],
+      },
+      {
         code: 'seller_members:write',
         description: 'Manage seller store team members and roles',
         allowedScopes: ['seller'],
@@ -370,6 +390,10 @@ async function main(): Promise<void> {
           'fx_tax:read',
           'fx_tax:write',
           'audit_logs:read',
+          'moderation:read',
+          'moderation:write',
+          'shipping:read',
+          'shipping:write',
         ],
       },
       {
@@ -406,6 +430,10 @@ async function main(): Promise<void> {
           'fx_tax:read',
           'fx_tax:write',
           'audit_logs:read',
+          'moderation:read',
+          'moderation:write',
+          'shipping:read',
+          'shipping:write',
         ],
       },
       {

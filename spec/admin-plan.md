@@ -155,15 +155,13 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 
 ---
 
-### Step 10 — Master Product Catalog & Marketplace Moderation (`M3`, `M5`, `M8`)
-- **Feature IDs:** `AD-11`, `AD-12B`
+### Step 10 — Marketplace Moderation (Listings, Q&A & Reviews) (`M3`, `M5`, `M8`)
+- **Feature IDs:** `AD-12B` *(Schema for `products`, `product_variants`, `product_attribute_values`, `product_media`, `listings`, `product_questions`, `reviews` created; sellers create products in `SL-07`)*
 - **Prerequisites:** Step 9 (`AD-09`, `AD-10`), Seller `SL-07`, `SL-08`, Buyer `BY-14`, `BY-21`
 - **SQL Tables:** `products`, `product_variants`, `product_attribute_values`, `product_media`, `documents`, `listings`, `product_questions`, `reviews`
 - **Checklist:**
-  - [ ] `AD-11` Admin direct CRUD for master `products`, `product_variants` (customs `hs_code`, origin, customs value), `product_attribute_values`, `product_media` (`/admin/products`)
-  - [ ] `AD-11` Seller-submitted product approval queue (`GET /admin/products?status=pending`, `PATCH /admin/products/:id/review` setting `reviewed_by_user_id`, `reviewed_at`, `review_note`)
-  - [ ] `AD-12B` Seller listing moderation (`GET /admin/listings`, `PATCH /admin/listings/:id/review`)
-  - [ ] `AD-12B` Product Q&A & Review moderation (`GET/PATCH /admin/questions/:id`, `GET/PATCH /admin/reviews/:id` status moderation)
+  - [x] `AD-12B` Seller listing moderation (`GET /admin/listings`, `PATCH /admin/listings/:id/review`)
+  - [x] `AD-12B` Product Q&A & Review moderation (`GET/PATCH /admin/questions/:id`, `GET/PATCH /admin/reviews/:id` status moderation)
 
 ---
 
@@ -172,9 +170,9 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **Prerequisites:** Step 5 (`AD-05` `countries`, `currencies`)
 - **SQL Tables:** `carriers`, `shipping_zones`, `shipping_zone_areas`, `shipping_methods`, `shipping_method_countries`, `shipping_rates`
 - **Checklist:**
-  - [ ] Carriers CRUD (`GET/POST/PATCH /admin/carriers` — `code`, `name`, `tracking_url_template`, `is_active`)
-  - [ ] Shipping zones & zone areas CRUD (`GET/POST/PATCH /admin/shipping-zones`, `PUT /admin/shipping-zones/:id/areas` keyed by `(country_code, region)`)
-  - [ ] Platform-managed shipping methods (`seller_id IS NULL`), country coverage, and zone rates CRUD (`/admin/shipping-methods`, `/admin/shipping-rates`)
+  - [x] Carriers CRUD (`GET/POST/PATCH /admin/carriers` — `code`, `name`, `tracking_url_template`, `is_active`)
+  - [x] Shipping zones & zone areas CRUD (`GET/POST/PATCH /admin/shipping-zones`, `PUT /admin/shipping-zones/:id/areas` keyed by `(country_code, region)`)
+  - [x] Platform-managed shipping methods (`seller_id IS NULL`), country coverage, and zone rates CRUD (`/admin/shipping-methods`, `/admin/shipping-rates`)
 
 ---
 

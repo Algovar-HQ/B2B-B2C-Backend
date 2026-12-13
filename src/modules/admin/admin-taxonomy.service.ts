@@ -1241,7 +1241,7 @@ export class AdminTaxonomyService {
       });
     }
 
-    if (kind !== 'categories' && kind !== 'brands') {
+    if (kind !== 'categories' && kind !== 'brands' && kind !== 'products') {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         code: ErrorCode.NOT_FOUND,
