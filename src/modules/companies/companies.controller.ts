@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -14,10 +15,12 @@ import {
   ApiBody,
   ApiConsumes,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../../common/errors/api-error-response.dto';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
@@ -29,6 +32,9 @@ import {
   CreateCompanyDto,
   type CreateCompanyInput,
   createCompanySchema,
+  type ListCompaniesQuery,
+  listCompaniesQuerySchema,
+  PaginatedCompaniesResponseDto,
   UpdateCompanyDto,
   type UpdateCompanyInput,
   updateCompanySchema,
@@ -70,6 +76,30 @@ export class CompaniesController {
     @Body(new ZodValidationPipe(createCompanySchema)) body: CreateCompanyInput,
   ): Promise<CompanyDto> {
     return this.companiesService.createCompany(user.id, body, files);
+  }
+
+  @Get()
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('company:read')
+  @ApiOperation({ summary: 'List B2B companies (admin only)' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({
+    name: 'verification_status',
+    required: false,
+    enum: ['pending', 'verified', 'rejected'],
+  })
+  @ApiQuery({ name: 'country_code', required: false, type: String })
+  @ApiQuery({ name: 'is_tax_exempt', required: false, type: Boolean })
+  @ApiResponse({ status: 200, type: PaginatedCompaniesResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  listCompanies(
+    @Query(new ZodValidationPipe(listCompaniesQuerySchema)) query: ListCompaniesQuery,
+  ): Promise<PaginatedCompaniesResponseDto> {
+    return this.companiesService.listCompanies(query);
   }
 
   @Get('me')

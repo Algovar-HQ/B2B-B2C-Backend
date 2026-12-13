@@ -1,16 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
 import { passwordPolicySchema } from '../../../common/validation/password-policy.schema';
+import {
+  emptyToUndefined,
+  optionalBooleanQuerySchema,
+  type PaginationMeta,
+  paginationQueryFields,
+} from '../../../common/validation/query.schema';
 import { AuthTokensDto } from '../../auth/dto/auth.dto';
 import { DocumentDto } from '../../documents/dto/document.dto';
 import { UserProfileDto } from '../../users/dto/user.dto';
-
-function emptyToUndefined(value: unknown): unknown {
-  if (typeof value === 'string' && value.trim() === '') {
-    return undefined;
-  }
-  return value;
-}
 
 const multipartBooleanSchema = z.union([z.boolean(), z.string()]).transform((val, ctx) => {
   if (typeof val === 'boolean') return val;
@@ -809,6 +808,32 @@ export class SellerPolicyDto {
 
   @ApiProperty()
   created_at!: string;
+}
+
+export const listSellersQuerySchema = z.object({
+  ...paginationQueryFields,
+  search: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(100).optional()),
+  verification_status: z.preprocess(
+    emptyToUndefined,
+    z.enum(['pending', 'approved', 'rejected']).optional(),
+  ),
+  country_code: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().length(2).optional(),
+  ),
+  payout_hold: optionalBooleanQuerySchema,
+});
+
+export type ListSellersQuery = z.infer<typeof listSellersQuerySchema>;
+
+export class PaginatedSellersResponseDto {
+  @ApiProperty({ type: [SellerDto] })
+  items!: SellerDto[];
+
+  @ApiProperty({
+    example: { page: 1, limit: 20, total: 1, total_pages: 1 },
+  })
+  meta!: PaginationMeta;
 }
 
 export class SellerActionResponseDto {

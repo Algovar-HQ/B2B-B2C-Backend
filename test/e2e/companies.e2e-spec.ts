@@ -342,6 +342,25 @@ function createCompanyTestPrismaMock() {
           return Promise.resolve(found);
         },
       ),
+      findMany: jest.fn(
+        ({
+          where,
+          skip = 0,
+          take = 20,
+        }: {
+          where?: Record<string, unknown>;
+          skip?: number;
+          take?: number;
+        }) => {
+          const matches = filterCompaniesMock(companies, where)
+            .slice()
+            .sort((a, b) => (b.createdAt as Date).getTime() - (a.createdAt as Date).getTime());
+          return Promise.resolve(matches.slice(skip, skip + take));
+        },
+      ),
+      count: jest.fn(({ where }: { where?: Record<string, unknown> }) =>
+        Promise.resolve(filterCompaniesMock(companies, where).length),
+      ),
     },
     auditLog: {
       create: jest.fn(() => Promise.resolve({ id: 1n })),
@@ -591,5 +610,76 @@ describe('Companies B2B Onboarding (e2e)', () => {
 
     expect(verifyRes.body.verification_status).toBe('verified');
     expect(verifyRes.body.is_tax_exempt).toBe(true);
+
+    // 7. Admin lists companies with RBAC enforcement and filters
+    await request(app!.getHttpServer()).get('/api/v1/companies').expect(401);
+
+    await request(app!.getHttpServer())
+      .get('/api/v1/companies')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(403);
+
+    await request(app!.getHttpServer())
+      .get('/api/v1/companies?verification_status=invalid')
+      .set('Authorization', `Bearer ${adminLogin.body.tokens.access_token}`)
+      .expect(400);
+
+    const listRes = await request(app!.getHttpServer())
+      .get('/api/v1/companies?search=Apex&verification_status=verified&is_tax_exempt=true')
+      .set('Authorization', `Bearer ${adminLogin.body.tokens.access_token}`)
+      .expect(200);
+
+    expect(listRes.body.items).toHaveLength(1);
+    expect(listRes.body.items[0].id).toBe(companyId);
+    expect(listRes.body.meta).toEqual({
+      page: 1,
+      limit: 20,
+      total: 1,
+      total_pages: 1,
+    });
+
+    const emptyListRes = await request(app!.getHttpServer())
+      .get('/api/v1/companies?verification_status=pending')
+      .set('Authorization', `Bearer ${adminLogin.body.tokens.access_token}`)
+      .expect(200);
+
+    expect(emptyListRes.body.items).toHaveLength(0);
+    expect(emptyListRes.body.meta.total).toBe(0);
   });
 });
+
+function matchesCompanyClause(
+  company: Record<string, unknown>,
+  clause: Record<string, unknown>,
+): boolean {
+  if (Array.isArray(clause.AND)) {
+    return (clause.AND as Record<string, unknown>[]).every((c) => matchesCompanyClause(company, c));
+  }
+  if (Array.isArray(clause.OR)) {
+    return (clause.OR as Record<string, unknown>[]).some((c) => matchesCompanyClause(company, c));
+  }
+  for (const [key, expected] of Object.entries(clause)) {
+    const actual = company[key];
+    if (
+      expected &&
+      typeof expected === 'object' &&
+      'contains' in (expected as Record<string, unknown>)
+    ) {
+      const term = String((expected as { contains: string }).contains).toLowerCase();
+      if (typeof actual !== 'string' || !actual.toLowerCase().includes(term)) {
+        return false;
+      }
+    } else if (actual !== expected) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function filterCompaniesMock(
+  rows: Array<Record<string, unknown>>,
+  where?: Record<string, unknown>,
+): Array<Record<string, unknown>> {
+  if (!where || Object.keys(where).length === 0) return rows;
+  return rows.filter((row) => matchesCompanyClause(row, where));
+}

@@ -657,4 +657,93 @@ describe('SellersService', () => {
     });
     expect(second.store_slug).toMatch(/^dhaka-supply-hub-[0-9a-f]{6}$/);
   });
+
+  it('lists sellers with pagination, search, and verification/country/payout-hold filters', async () => {
+    const now = new Date();
+    const sellerRow = {
+      id: 40n,
+      legalName: 'Dhaka Wholesale Ltd.',
+      storeName: 'Dhaka Supply Hub',
+      storeSlug: 'dhaka-supply-hub',
+      taxId: 'TIN-40',
+      vatNumber: 'VAT-40',
+      tradeLicenseNumber: 'TRAD-40',
+      email: 'store@dhakasupply.com',
+      phone: '+8801712345678',
+      addressLine1: '10 Gulshan Ave',
+      addressLine2: null,
+      city: 'Dhaka',
+      region: 'Dhaka',
+      postalCode: '1212',
+      countryCode: 'BD',
+      defaultCurrencyCode: 'BDT',
+      defaultLocale: 'en',
+      timezone: 'Asia/Dhaka',
+      logoUrl: null,
+      bannerUrl: null,
+      description: null,
+      b2bMinOrderValue: '500.00',
+      b2bMinOrderCurrencyCode: 'BDT',
+      payoutHold: true,
+      verificationStatus: 'approved',
+      rejectionReason: null,
+      termsAcceptedAt: now,
+      approvedAt: now,
+      createdByUserId: 2n,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const findMany = jest.fn<() => Promise<unknown[]>>().mockResolvedValue([sellerRow]);
+    const count = jest.fn<() => Promise<number>>().mockResolvedValue(12);
+    const prisma = {
+      seller: { findMany, count },
+      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    } as unknown as PrismaService;
+
+    const service = new SellersService(prisma, config, emailService, smsService);
+    const result = await service.listSellers({
+      page: 1,
+      limit: 5,
+      search: 'Dhaka',
+      verification_status: 'approved',
+      country_code: 'BD',
+      payout_hold: true,
+    });
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        AND: [
+          {
+            OR: [
+              { storeName: { contains: 'Dhaka', mode: 'insensitive' } },
+              { storeSlug: { contains: 'Dhaka', mode: 'insensitive' } },
+              { legalName: { contains: 'Dhaka', mode: 'insensitive' } },
+              { email: { contains: 'Dhaka', mode: 'insensitive' } },
+              { phone: { contains: 'Dhaka', mode: 'insensitive' } },
+              { taxId: { contains: 'Dhaka', mode: 'insensitive' } },
+              { vatNumber: { contains: 'Dhaka', mode: 'insensitive' } },
+              { tradeLicenseNumber: { contains: 'Dhaka', mode: 'insensitive' } },
+            ],
+          },
+          { verificationStatus: 'approved' },
+          { countryCode: 'BD' },
+          { payoutHold: true },
+        ],
+      },
+      skip: 0,
+      take: 5,
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].id).toBe('40');
+    expect(result.items[0].payout_hold).toBe(true);
+    expect(result.meta).toEqual({
+      page: 1,
+      limit: 5,
+      total: 12,
+      total_pages: 3,
+    });
+  });
 });
