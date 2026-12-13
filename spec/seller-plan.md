@@ -103,9 +103,9 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **Prerequisites:** Step 5 (`SL-08` `listing_variants`), Buyer `BY-03` (`companies` for B2B price list assignment)
 - **SQL Tables:** `price_tiers`, `price_lists`, `price_list_companies`, `price_list_items`
 - **Checklist:**
-  - [ ] `SL-09` Replace/manage quantity-break price tiers per variant (`PUT/GET /sellers/:id/listing-variants/:variantId/price-tiers`, enforcing currency match with `listing_variants.currency_code` and ascending `min_qty`)
-  - [ ] `SL-10` B2B contract price lists CRUD (`GET/POST/PATCH /sellers/:id/price-lists` with `currency_code`, optional `country_code`, `priority`, `starts_at`/`ends_at`)
-  - [ ] `SL-10` Assign/unassign B2B companies (`POST/DELETE /sellers/:id/price-lists/:listId/companies`) and manage price list items (`PUT/GET /sellers/:id/price-lists/:listId/items`, enforcing `(price_list_id, currency_code)` & `(listing_variant_id, seller_id)` tenant safety)
+  - [x] `SL-09` Replace/manage quantity-break price tiers per variant (`PUT/GET /sellers/:id/listing-variants/:variantId/price-tiers`, enforcing currency match with `listing_variants.currency_code` and ascending `min_qty`)
+  - [x] `SL-10` B2B contract price lists CRUD (`GET/POST/PATCH /sellers/:id/price-lists` with `currency_code`, optional `country_code`, `priority`, `starts_at`/`ends_at`)
+  - [x] `SL-10` Assign/unassign B2B companies (`POST/DELETE /sellers/:id/price-lists/:listId/companies`) and manage price list items (`PUT/GET /sellers/:id/price-lists/:listId/items`, enforcing `(price_list_id, currency_code)` & `(listing_variant_id, seller_id)` tenant safety)
 
 ---
 
@@ -114,11 +114,11 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **Prerequisites:** Step 3 (`SL-06` `warehouses`, `suppliers`), Step 5 (`SL-08` `listing_variants`)
 - **SQL Tables:** `inventory_levels`, `supplier_purchase_orders`, `supplier_purchase_order_items`, `goods_receipts`, `goods_receipt_items`, `stock_movements`
 - **Checklist:**
-  - [ ] View inventory levels across warehouses (`GET /sellers/:id/inventory`, filter low-stock where `available <= reorder_point`, update `reorder_point`)
-  - [ ] Manual stock adjustments (`POST /sellers/:id/inventory/adjustments` inside `$transaction` creating `stock_movements` + updating `inventory_levels`)
-  - [ ] Supplier Purchase Orders (`POST/GET/PATCH /sellers/:id/supplier-purchase-orders` + items with currency & FX snapshot)
-  - [ ] Goods Receipt Notes (`POST/GET /sellers/:id/goods-receipts` — validates `received_qty = accepted_qty + rejected_qty`, atomically writes `stock_movements` & increments `on_hand` in `inventory_levels`)
-  - [ ] Stock movement audit ledger (`GET /sellers/:id/stock-movements`)
+  - [x] View inventory levels across warehouses (`GET /sellers/:id/inventory`, filter low-stock where `available <= reorder_point`, update `reorder_point`)
+  - [x] Manual stock adjustments (`POST /sellers/:id/inventory/adjustments` inside `$transaction` creating `stock_movements` + updating `inventory_levels`)
+  - [x] Supplier Purchase Orders (`POST/GET/PATCH /sellers/:id/supplier-purchase-orders` + items with currency & FX snapshot)
+  - [x] Goods Receipt Notes (`POST/GET /sellers/:id/goods-receipts` — validates `received_qty = accepted_qty + rejected_qty`, atomically writes `stock_movements` & increments `on_hand` in `inventory_levels`)
+  - [x] Stock movement audit ledger (`GET /sellers/:id/stock-movements`)
 
 ---
 
@@ -127,9 +127,9 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **Prerequisites:** Step 1 (`SL-01`), Admin `AD-13` (`carriers`, `shipping_zones`, `shipping_zone_areas`)
 - **SQL Tables:** `shipping_methods`, `shipping_method_countries`, `shipping_rates`
 - **Checklist:**
-  - [ ] Seller shipping methods CRUD (`GET/POST/PATCH /sellers/:id/shipping-methods`, linked to `carrier_id`, `supports_cod`, `is_active`)
-  - [ ] Country coverage configuration (`PUT/GET /sellers/:id/shipping-methods/:methodId/countries`)
-  - [ ] Zone shipping rates CRUD (`PUT/GET /sellers/:id/shipping-methods/:methodId/rates` — `base_fee`, `fee_per_kg`, `free_shipping_min_amount`, `currency_code`, `min_days`, `max_days`)
+  - [x] Seller shipping methods CRUD (`GET/POST/PATCH /sellers/:id/shipping-methods`, linked to `carrier_id`, `supports_cod`, `is_active`)
+  - [x] Country coverage configuration (`PUT/GET /sellers/:id/shipping-methods/:methodId/countries`)
+  - [x] Zone shipping rates CRUD (`PUT/GET /sellers/:id/shipping-methods/:methodId/rates` — `base_fee`, `fee_per_kg`, `free_shipping_min_amount`, `currency_code`, `min_days`, `max_days`)
 
 ---
 

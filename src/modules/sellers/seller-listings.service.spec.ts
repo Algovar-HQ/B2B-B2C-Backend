@@ -39,28 +39,29 @@ describe('SellerListingsService', () => {
   };
 
   function createService() {
+    const fn = () => jest.fn<(...args: unknown[]) => Promise<unknown>>();
     const prisma = {
-      product: { findUnique: jest.fn(), findMany: jest.fn() },
+      product: { findUnique: fn(), findMany: fn() },
       listing: {
-        findUnique: jest.fn(),
-        findFirst: jest.fn(),
-        findMany: jest.fn(),
-        count: jest.fn(),
-        create: jest.fn(),
-        update: jest.fn(),
+        findUnique: fn(),
+        findFirst: fn(),
+        findMany: fn(),
+        count: fn(),
+        create: fn(),
+        update: fn(),
       },
       listingVariant: {
-        findUnique: jest.fn(),
-        findFirst: jest.fn(),
-        findMany: jest.fn(),
-        create: jest.fn(),
-        update: jest.fn(),
-        delete: jest.fn(),
+        findUnique: fn(),
+        findFirst: fn(),
+        findMany: fn(),
+        create: fn(),
+        update: fn(),
+        delete: fn(),
       },
-      productVariant: { findFirst: jest.fn() },
-      country: { findUnique: jest.fn(), findMany: jest.fn() },
-      currency: { findUnique: jest.fn(), findMany: jest.fn() },
-      unit: { findUnique: jest.fn(), findMany: jest.fn() },
+      productVariant: { findFirst: fn() },
+      country: { findUnique: fn(), findMany: fn() },
+      currency: { findUnique: fn(), findMany: fn() },
+      unit: { findUnique: fn(), findMany: fn() },
     };
 
     return {

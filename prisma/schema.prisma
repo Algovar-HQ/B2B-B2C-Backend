@@ -43,6 +43,12 @@ model Currency {
   customsProductVariants ProductVariant[]     @relation("VariantCustomsCurrency")
   shippingRates          ShippingRate[]
   listingVariants        ListingVariant[]
+  priceTiers             PriceTier[]
+  priceLists             PriceList[]
+  priceListItems         PriceListItem[]
+  supplierPosCurrency    SupplierPurchaseOrder[]     @relation("SupplierPoCurrency")
+  supplierPosBaseCurr    SupplierPurchaseOrder[]     @relation("SupplierPoBaseCurrency")
+  supplierPoItemsCurr    SupplierPurchaseOrderItem[] @relation("SupplierPoItemCurrency")
 
   @@map("currencies")
 }
@@ -77,6 +83,7 @@ model Country {
   suppliers              Supplier[]
   shippingZoneAreas      ShippingZoneArea[]
   shippingMethodCountries ShippingMethodCountry[]
+  priceLists              PriceList[]
 
   @@map("countries")
 }
@@ -159,6 +166,9 @@ model User {
   sellerMembership             SellerMember?
   submittedSellerVerifications SellerVerification[] @relation("SellerVerificationSubmitter")
   reviewedSellerVerifications  SellerVerification[] @relation("SellerVerificationReviewer")
+  createdSupplierPos           SupplierPurchaseOrder[] @relation("SupplierPoCreator")
+  receivedGoodsReceipts        GoodsReceipt[]          @relation("GoodsReceiptReceiver")
+  createdStockMovements        StockMovement[]         @relation("StockMovementCreator")
   verifiedSellerPayoutMethods  SellerPayoutMethod[] @relation("SellerPayoutVerifier")
   createdSellerPolicies        SellerPolicy[]       @relation("SellerPolicyCreator")
   ownedDocuments               Document[]           @relation("DocumentOwner")
@@ -381,6 +391,7 @@ model Company {
   documents        Document[]
   taxRegistrations TaxRegistration[]
   auditLogs        AuditLog[]
+  priceListCompanies PriceListCompany[]
 
   @@index([verificationStatus])
   @@map("companies")
@@ -463,6 +474,13 @@ model Seller {
   submittedProducts   Product[]            @relation("ProductSubmitter")
   listings            Listing[]
   listingVariants     ListingVariant[]
+  priceLists          PriceList[]
+  priceListItems      PriceListItem[]
+  inventoryLevels     InventoryLevel[]
+  supplierPos         SupplierPurchaseOrder[]
+  supplierPoItems     SupplierPurchaseOrderItem[]
+  goodsReceipts       GoodsReceipt[]
+  stockMovements      StockMovement[]
   reviews             Review[]
   shippingMethods     ShippingMethod[]
   warehouses          Warehouse[]
@@ -1027,6 +1045,11 @@ model ListingVariant {
   productVariant ProductVariant @relation(fields: [productVariantId, productId], references: [id, productId], onDelete: Restrict, onUpdate: Cascade)
   unit           Unit           @relation(fields: [unitCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
   currency       Currency       @relation(fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  priceTiers     PriceTier[]
+  priceListItems PriceListItem[]
+  inventoryLevels InventoryLevel[]
+  supplierPoItems SupplierPurchaseOrderItem[]
+  stockMovements  StockMovement[]
 
   @@unique([id, currencyCode], map: "uq_listing_variants_id_currency")
   @@unique([id, sellerId], map: "uq_listing_variants_id_seller_id")
@@ -1037,6 +1060,87 @@ model ListingVariant {
   @@index([productId])
   @@index([productVariantId])
   @@map("listing_variants")
+}
+
+model PriceTier {
+  id               BigInt   @id @default(autoincrement())
+  listingVariantId BigInt   @map("listing_variant_id")
+  currencyCode     String   @map("currency_code")
+  minQty           Decimal  @map("min_qty") @db.Decimal(14, 3)
+  unitPrice        Decimal  @map("unit_price") @db.Decimal(20, 4)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  listingVariant ListingVariant @relation(fields: [listingVariantId, currencyCode], references: [id, currencyCode], onDelete: Cascade, onUpdate: Cascade)
+  currency       Currency       @relation(fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([listingVariantId, minQty], map: "uq_price_tiers_listing_variant_id_min_qty")
+  @@index([listingVariantId])
+  @@map("price_tiers")
+}
+
+model PriceList {
+  id           BigInt    @id @default(autoincrement())
+  sellerId     BigInt    @map("seller_id")
+  name         String
+  currencyCode String    @map("currency_code")
+  countryCode  String?   @map("country_code")
+  priority     Int       @default(0)
+  startsAt     DateTime? @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime? @map("ends_at") @db.Timestamptz(6)
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  seller    Seller             @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  currency  Currency           @relation(fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  country   Country?           @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  companies       PriceListCompany[]
+  itemsByCurrency PriceListItem[]    @relation("PriceListItemCurrency")
+  itemsBySeller   PriceListItem[]    @relation("PriceListItemSeller")
+
+  @@unique([id, currencyCode], map: "uq_price_lists_id_currency")
+  @@unique([id, sellerId], map: "uq_price_lists_id_seller_id")
+  @@unique([sellerId, name], map: "uq_price_lists_seller_id_name")
+  @@index([sellerId])
+  @@index([currencyCode])
+  @@index([countryCode])
+  @@map("price_lists")
+}
+
+model PriceListCompany {
+  priceListId BigInt   @map("price_list_id")
+  companyId   BigInt   @map("company_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  priceList PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([priceListId, companyId])
+  @@index([companyId])
+  @@map("price_list_companies")
+}
+
+model PriceListItem {
+  id               BigInt   @id @default(autoincrement())
+  priceListId      BigInt   @map("price_list_id")
+  sellerId         BigInt   @map("seller_id")
+  listingVariantId BigInt   @map("listing_variant_id")
+  currencyCode     String   @map("currency_code")
+  minQty           Decimal  @default(1) @map("min_qty") @db.Decimal(14, 3)
+  unitPrice        Decimal  @map("unit_price") @db.Decimal(20, 4)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  priceListByCurrency PriceList      @relation("PriceListItemCurrency", fields: [priceListId, currencyCode], references: [id, currencyCode], onDelete: Restrict, onUpdate: Cascade)
+  priceListBySeller   PriceList      @relation("PriceListItemSeller", fields: [priceListId, sellerId], references: [id, sellerId], onDelete: Cascade, onUpdate: Cascade)
+  seller              Seller         @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  listingVariant      ListingVariant @relation(fields: [listingVariantId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  currency            Currency       @relation(fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([priceListId, listingVariantId, minQty], map: "uq_price_list_items_price_list_id_listing_variant_id_min_qty")
+  @@index([priceListId])
+  @@index([sellerId])
+  @@index([listingVariantId])
+  @@map("price_list_items")
 }
 
 model ProductQuestion {
@@ -1209,6 +1313,9 @@ model Warehouse {
 
   seller  Seller  @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   country Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  inventoryLevels InventoryLevel[]
+  supplierPos     SupplierPurchaseOrder[]
+  stockMovements  StockMovement[]
 
   @@unique([id, sellerId], map: "uq_warehouses_id_seller_id")
   @@unique([sellerId, name], map: "uq_warehouses_seller_id_name")
@@ -1234,6 +1341,7 @@ model Supplier {
 
   seller  Seller  @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   country Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  supplierPos SupplierPurchaseOrder[]
 
   @@unique([id, sellerId], map: "uq_suppliers_id_seller_id")
   @@unique([sellerId, name], map: "uq_suppliers_seller_id_name")
@@ -1241,4 +1349,155 @@ model Supplier {
   @@index([sellerId])
   @@index([countryCode])
   @@map("suppliers")
+}
+
+model InventoryLevel {
+  id               BigInt   @id @default(autoincrement())
+  sellerId         BigInt   @map("seller_id")
+  warehouseId      BigInt   @map("warehouse_id")
+  listingVariantId BigInt   @map("listing_variant_id")
+  onHand           Decimal  @default(0) @map("on_hand") @db.Decimal(14, 3)
+  reserved         Decimal  @default(0) @map("reserved") @db.Decimal(14, 3)
+  available        Decimal  @default(0) @map("available") @db.Decimal(14, 3)
+  reorderPoint     Decimal? @map("reorder_point") @db.Decimal(14, 3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  seller         Seller         @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  warehouse      Warehouse      @relation(fields: [warehouseId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  listingVariant ListingVariant @relation(fields: [listingVariantId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([warehouseId, listingVariantId], map: "uq_inventory_levels_warehouse_id_listing_variant_id")
+  @@index([sellerId])
+  @@index([warehouseId])
+  @@index([listingVariantId])
+  @@map("inventory_levels")
+}
+
+model SupplierPurchaseOrder {
+  id                    BigInt    @id @default(autoincrement())
+  sellerId              BigInt    @map("seller_id")
+  supplierId            BigInt    @map("supplier_id")
+  warehouseId           BigInt    @map("warehouse_id")
+  poNumber              String    @unique(map: "uq_supplier_purchase_orders_po_number") @map("po_number")
+  status                String    @default("draft")
+  currencyCode          String    @map("currency_code")
+  total                 Decimal   @default(0) @db.Decimal(20, 4)
+  baseCurrencyCode      String    @map("base_currency_code")
+  exchangeRate          Decimal   @map("exchange_rate") @db.Decimal(20, 10)
+  baseTotal             Decimal   @map("base_total") @db.Decimal(20, 4)
+  expectedOn            DateTime? @map("expected_on") @db.Date
+  supplierInvoiceNumber String?   @map("supplier_invoice_number")
+  notes                 String?
+  createdByUserId       BigInt    @map("created_by_user_id")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  seller        Seller                      @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  supplier      Supplier                    @relation(fields: [supplierId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  warehouse     Warehouse                   @relation(fields: [warehouseId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  currency      Currency                    @relation("SupplierPoCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  baseCurrency  Currency                    @relation("SupplierPoBaseCurrency", fields: [baseCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  createdBy     User                        @relation("SupplierPoCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  itemsBySeller SupplierPurchaseOrderItem[] @relation("PoItemSeller")
+  itemsByCurr   SupplierPurchaseOrderItem[] @relation("PoItemCurrency")
+  goodsReceipts GoodsReceipt[]
+
+  @@unique([id, currencyCode], map: "uq_supplier_purchase_orders_id_currency")
+  @@unique([id, sellerId], map: "uq_supplier_purchase_orders_id_seller_id")
+  @@index([sellerId])
+  @@index([supplierId])
+  @@index([warehouseId])
+  @@index([status])
+  @@map("supplier_purchase_orders")
+}
+
+model SupplierPurchaseOrderItem {
+  id                      BigInt   @id @default(autoincrement())
+  supplierPurchaseOrderId BigInt   @map("supplier_purchase_order_id")
+  sellerId                BigInt   @map("seller_id")
+  listingVariantId        BigInt   @map("listing_variant_id")
+  currencyCode            String   @map("currency_code")
+  quantity                Decimal  @db.Decimal(14, 3)
+  unitCost                Decimal  @map("unit_cost") @db.Decimal(20, 4)
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  poBySeller        SupplierPurchaseOrder @relation("PoItemSeller", fields: [supplierPurchaseOrderId, sellerId], references: [id, sellerId], onDelete: Cascade, onUpdate: Cascade)
+  poByCurrency      SupplierPurchaseOrder @relation("PoItemCurrency", fields: [supplierPurchaseOrderId, currencyCode], references: [id, currencyCode], onDelete: Restrict, onUpdate: Cascade)
+  seller            Seller                @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  listingVariant    ListingVariant        @relation(fields: [listingVariantId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  currency          Currency              @relation("SupplierPoItemCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  goodsReceiptItems GoodsReceiptItem[]
+
+  @@unique([supplierPurchaseOrderId, listingVariantId], map: "uq_supplier_purchase_order_items_po_variant")
+  @@index([supplierPurchaseOrderId])
+  @@index([sellerId])
+  @@index([listingVariantId])
+  @@map("supplier_purchase_order_items")
+}
+
+model GoodsReceipt {
+  id                      BigInt   @id @default(autoincrement())
+  sellerId                BigInt   @map("seller_id")
+  supplierPurchaseOrderId BigInt   @map("supplier_purchase_order_id")
+  grnNumber               String   @unique(map: "uq_goods_receipts_grn_number") @map("grn_number")
+  receivedAt              DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+  receivedByUserId        BigInt   @map("received_by_user_id")
+  notes                   String?
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  seller                Seller                @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  supplierPurchaseOrder SupplierPurchaseOrder @relation(fields: [supplierPurchaseOrderId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  receivedBy            User                  @relation("GoodsReceiptReceiver", fields: [receivedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  items                 GoodsReceiptItem[]
+
+  @@index([sellerId])
+  @@index([supplierPurchaseOrderId])
+  @@map("goods_receipts")
+}
+
+model GoodsReceiptItem {
+  id                          BigInt   @id @default(autoincrement())
+  goodsReceiptId              BigInt   @map("goods_receipt_id")
+  supplierPurchaseOrderId     BigInt   @map("supplier_purchase_order_id")
+  supplierPurchaseOrderItemId BigInt   @map("supplier_purchase_order_item_id")
+  receivedQty                 Decimal  @map("received_qty") @db.Decimal(14, 3)
+  acceptedQty                 Decimal  @map("accepted_qty") @db.Decimal(14, 3)
+  rejectedQty                 Decimal  @default(0) @map("rejected_qty") @db.Decimal(14, 3)
+  note                        String?
+  createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  goodsReceipt              GoodsReceipt              @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  supplierPurchaseOrderItem SupplierPurchaseOrderItem @relation(fields: [supplierPurchaseOrderItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  stockMovements            StockMovement[]
+
+  @@unique([goodsReceiptId, supplierPurchaseOrderItemId], map: "uq_goods_receipt_items_grn_po_item")
+  @@index([goodsReceiptId])
+  @@index([supplierPurchaseOrderItemId])
+  @@map("goods_receipt_items")
+}
+
+model StockMovement {
+  id                 BigInt   @id @default(autoincrement())
+  sellerId           BigInt   @map("seller_id")
+  warehouseId        BigInt   @map("warehouse_id")
+  listingVariantId   BigInt   @map("listing_variant_id")
+  onHandDelta        Decimal  @default(0) @map("on_hand_delta") @db.Decimal(14, 3)
+  reservedDelta      Decimal  @default(0) @map("reserved_delta") @db.Decimal(14, 3)
+  orderItemId        BigInt?  @map("order_item_id")
+  goodsReceiptItemId BigInt?  @map("goods_receipt_item_id")
+  reason             String?
+  createdByUserId    BigInt?  @map("created_by_user_id")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  seller           Seller            @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  warehouse        Warehouse         @relation(fields: [warehouseId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  listingVariant   ListingVariant    @relation(fields: [listingVariantId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  goodsReceiptItem GoodsReceiptItem? @relation(fields: [goodsReceiptItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdBy        User?             @relation("StockMovementCreator", fields: [createdByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([sellerId])
+  @@index([warehouseId])
+  @@index([listingVariantId])
+  @@index([goodsReceiptItemId])
+  @@map("stock_movements")
 }
