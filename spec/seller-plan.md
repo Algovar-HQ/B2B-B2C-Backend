@@ -92,9 +92,9 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **Prerequisites:** Step 1 (`SL-01`), Step 4 (approved `products` + `product_variants`), Admin `AD-05` (`currencies`, `units`, `countries`)
 - **SQL Tables:** `listings`, `listing_variants`
 - **Checklist:**
-  - [ ] Create/update seller listing for an approved product (`POST/GET/PATCH /sellers/:id/listings` — unique `(seller_id, product_id)`, `sells_b2c`, `sells_b2b`, `visibility`, `origin_country`, `warranty_months`, `dispatch_days`)
-  - [ ] Manage listing variants (`POST/GET/PATCH /sellers/:id/listings/:listingId/variants` — tenant-safe FKs to `listings` and `product_variants`, unique `(seller_id, sku)`, `unit_code`, `currency_code`, `retail_price`, `wholesale_price`, `compare_at_price`, `min_order_qty`, `max_order_qty`, `order_increment`, `tax_inclusive`, `track_inventory`)
-  - [ ] Enforce currency minor-unit scale on all variant prices
+  - [x] Create/update seller listing for an approved product (`POST/GET/PATCH /sellers/:id/listings` — unique `(seller_id, product_id)`, `sells_b2c`, `sells_b2b`, `visibility`, `origin_country`, `warranty_months`, `dispatch_days`)
+  - [x] Manage listing variants (`POST/GET/PATCH /sellers/:id/listings/:listingId/variants` — tenant-safe FKs to `listings` and `product_variants`, unique `(seller_id, sku)`, `unit_code`, `currency_code`, `retail_price`, `wholesale_price`, `compare_at_price`, `min_order_qty`, `max_order_qty`, `order_increment`, `tax_inclusive`, `track_inventory`)
+  - [x] Enforce currency minor-unit scale on all variant prices
 
 ---
 

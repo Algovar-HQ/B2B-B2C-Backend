@@ -42,6 +42,7 @@ model Currency {
   quoteExchangeRates     ExchangeRate[]       @relation("ExchangeRateQuote")
   customsProductVariants ProductVariant[]     @relation("VariantCustomsCurrency")
   shippingRates          ShippingRate[]
+  listingVariants        ListingVariant[]
 
   @@map("currencies")
 }
@@ -104,6 +105,8 @@ model Unit {
   name           String
   allowsFraction Boolean  @default(false) @map("allows_fraction")
   createdAt      DateTime @default(now()) @map("created_at")
+
+  listingVariants ListingVariant[]
 
   @@map("units")
 }
@@ -459,6 +462,7 @@ model Seller {
   auditLogs           AuditLog[]
   submittedProducts   Product[]            @relation("ProductSubmitter")
   listings            Listing[]
+  listingVariants     ListingVariant[]
   reviews             Review[]
   shippingMethods     ShippingMethod[]
   warehouses          Warehouse[]
@@ -884,6 +888,7 @@ model Product {
   media             ProductMedia[]
   documents         Document[]
   listings          Listing[]
+  listingVariants   ListingVariant[]
   reviews           Review[]
 
   @@index([categoryId])
@@ -915,7 +920,9 @@ model ProductVariant {
   customsCurrency Currency?               @relation("VariantCustomsCurrency", fields: [customsCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
   attributeValues ProductAttributeValue[]
   media           ProductMedia[]
+  listingVariants ListingVariant[]
 
+  @@unique([id, productId], map: "uq_product_variants_id_product_id")
   @@unique([productId, name])
   @@index([productId])
   @@map("product_variants")
@@ -981,14 +988,55 @@ model Listing {
   product          Product           @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   originCountryRef Country?          @relation("ListingOriginCountry", fields: [originCountry], references: [code], onDelete: Restrict, onUpdate: Cascade)
   reviewedBy       User?             @relation("ListingReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  variants         ListingVariant[]
   questions        ProductQuestion[]
 
+  @@unique([id, sellerId], map: "uq_listings_id_seller_id")
   @@unique([sellerId, productId])
   @@index([sellerId])
   @@index([productId])
   @@index([reviewedByUserId])
   @@index([status])
   @@map("listings")
+}
+
+model ListingVariant {
+  id               BigInt   @id @default(autoincrement())
+  listingId        BigInt   @map("listing_id")
+  sellerId         BigInt   @map("seller_id")
+  productId        BigInt   @map("product_id")
+  productVariantId BigInt   @map("product_variant_id")
+  sku              String
+  unitCode         String   @default("pcs") @map("unit_code")
+  currencyCode     String   @map("currency_code")
+  retailPrice      Decimal? @map("retail_price") @db.Decimal(20, 4)
+  wholesalePrice   Decimal? @map("wholesale_price") @db.Decimal(20, 4)
+  compareAtPrice   Decimal? @map("compare_at_price") @db.Decimal(20, 4)
+  minOrderQty      Decimal  @default(1) @map("min_order_qty") @db.Decimal(14, 3)
+  maxOrderQty      Decimal? @map("max_order_qty") @db.Decimal(14, 3)
+  orderIncrement   Decimal  @default(1) @map("order_increment") @db.Decimal(14, 3)
+  taxInclusive     Boolean  @default(false) @map("tax_inclusive")
+  trackInventory   Boolean  @default(true) @map("track_inventory")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  listing        Listing        @relation(fields: [listingId, sellerId], references: [id, sellerId], onDelete: Restrict, onUpdate: Cascade)
+  seller         Seller         @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product        Product        @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId, productId], references: [id, productId], onDelete: Restrict, onUpdate: Cascade)
+  unit           Unit           @relation(fields: [unitCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  currency       Currency       @relation(fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([id, currencyCode], map: "uq_listing_variants_id_currency")
+  @@unique([id, sellerId], map: "uq_listing_variants_id_seller_id")
+  @@unique([listingId, productVariantId], map: "uq_listing_variants_listing_id_product_variant_id")
+  @@unique([sellerId, sku], map: "uq_listing_variants_seller_id_sku")
+  @@index([listingId])
+  @@index([sellerId])
+  @@index([productId])
+  @@index([productVariantId])
+  @@map("listing_variants")
 }
 
 model ProductQuestion {
