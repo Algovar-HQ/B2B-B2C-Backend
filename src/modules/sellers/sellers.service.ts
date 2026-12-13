@@ -18,6 +18,7 @@ import {
   parseNumericId,
   throwIfExistingInviteUser,
 } from '../../common/utils/invitation.util';
+import { buildPaginationMeta } from '../../common/validation/query.schema';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
 import { AuthService } from '../auth/auth.service';
@@ -35,8 +36,10 @@ import {
   type CreateSellerInvitationInput,
   type CreateSellerPayoutMethodInput,
   type CreateSellerPolicyInput,
+  type ListSellersQuery,
   type OnboardSellerInvitationInput,
   type OnboardSellerInvitationResponseDto,
+  type PaginatedSellersResponseDto,
   type SellerActionResponseDto,
   type SellerDto,
   type SellerInvitationDto,
@@ -260,6 +263,61 @@ export class SellersService {
       `Created seller store ${seller.id.toString()} by user ${rawUserId} (${documents.length} documents)`,
     );
     return this.toSellerDto(seller, documents);
+  }
+
+  async listSellers(query: ListSellersQuery): Promise<PaginatedSellersResponseDto> {
+    const {
+      page,
+      limit,
+      search,
+      verification_status: verificationStatus,
+      country_code: countryCode,
+      payout_hold: payoutHold,
+    } = query;
+    const skip = (page - 1) * limit;
+
+    const conditions: Prisma.SellerWhereInput[] = [];
+    if (search) {
+      conditions.push({
+        OR: [
+          { storeName: { contains: search, mode: 'insensitive' } },
+          { storeSlug: { contains: search, mode: 'insensitive' } },
+          { legalName: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+          { phone: { contains: search, mode: 'insensitive' } },
+          { taxId: { contains: search, mode: 'insensitive' } },
+          { vatNumber: { contains: search, mode: 'insensitive' } },
+          { tradeLicenseNumber: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (verificationStatus !== undefined) {
+      conditions.push({ verificationStatus });
+    }
+    if (countryCode !== undefined) {
+      conditions.push({ countryCode });
+    }
+    if (payoutHold !== undefined) {
+      conditions.push({ payoutHold });
+    }
+
+    const where: Prisma.SellerWhereInput =
+      conditions.length === 0 ? {} : conditions.length === 1 ? conditions[0] : { AND: conditions };
+
+    const [sellers, total] = await this.prisma.$transaction([
+      this.prisma.seller.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.seller.count({ where }),
+    ]);
+
+    return {
+      items: sellers.map((seller) => this.toSellerDto(seller)),
+      meta: buildPaginationMeta(page, limit, total),
+    };
   }
 
   async getMySeller(rawUserId: string): Promise<SellerWithMembershipDto> {
