@@ -6,6 +6,8 @@ import { AdminLocalesController } from './admin-locales.controller';
 import { AdminLocalesService } from './admin-locales.service';
 import { AdminProfileController } from './admin-profile.controller';
 import { AdminProfileService } from './admin-profile.service';
+import { AdminReferenceController } from './admin-reference.controller';
+import { AdminReferenceService } from './admin-reference.service';
 import { AdminRolesController } from './admin-roles.controller';
 import { AdminRolesService } from './admin-roles.service';
 import { AdminSettingsController } from './admin-settings.controller';
@@ -27,12 +29,14 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminRolesController,
     AdminSettingsController,
     AdminLocalesController,
+    AdminReferenceController,
   ],
   providers: [
     AdminProfileService,
     AdminRolesService,
     AdminSettingsService,
     AdminLocalesService,
+    AdminReferenceService,
     PlatformStaffGuard,
   ],
   exports: [
@@ -40,6 +44,7 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
     AdminRolesService,
     AdminSettingsService,
     AdminLocalesService,
+    AdminReferenceService,
     PlatformStaffGuard,
   ],
 })

@@ -454,6 +454,26 @@ async function main(): Promise<void> {
       });
     }
 
+    const units = [
+      { code: 'pcs', name: 'Pieces', allowsFraction: false },
+      { code: 'kg', name: 'Kilograms', allowsFraction: true },
+      { code: 'g', name: 'Grams', allowsFraction: true },
+      { code: 'l', name: 'Liters', allowsFraction: true },
+      { code: 'ml', name: 'Milliliters', allowsFraction: true },
+      { code: 'box', name: 'Boxes', allowsFraction: false },
+      { code: 'pack', name: 'Packs', allowsFraction: false },
+      { code: 'carton', name: 'Cartons', allowsFraction: false },
+      { code: 'm', name: 'Meters', allowsFraction: true },
+      { code: 'set', name: 'Sets', allowsFraction: false },
+    ];
+    for (const unit of units) {
+      await prisma.unit.upsert({
+        where: { code: unit.code },
+        update: { name: unit.name, allowsFraction: unit.allowsFraction },
+        create: unit,
+      });
+    }
+
     const defaultPlatformSettings = [
       {
         key: 'site.general',

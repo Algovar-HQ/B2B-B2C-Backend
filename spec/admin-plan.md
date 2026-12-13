@@ -97,12 +97,12 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **SQL Tables:** `locales`, `currencies`, `countries`, `country_regions`, `units`, `document_types`
 - **Why Before Step 6..15:** All countries, currencies, regions, units, and KYC/KYB document requirements are enforced by foreign keys across the entire database.
 - **Checklist:**
-  - [ ] Locales CRUD (`GET/POST/PATCH /admin/locales` — BCP-47 check, toggle `is_active`)
-  - [ ] Currencies CRUD (`GET/POST/PATCH /admin/currencies` — ISO 4217 3-letter check, `minor_unit` `0..4`, atomic single `is_base = true` switch)
-  - [ ] Countries CRUD (`GET/POST/PATCH /admin/countries` — ISO 3166-1 alpha-2, `default_currency_code`, `default_locale`, `phone_code`, `is_active`)
-  - [ ] Country Regions CRUD (`GET/POST/PATCH /admin/countries/:code/regions` — `state`, `province`, `region`, `county`, `district`, `emirate`, `other`)
-  - [ ] Units CRUD (`GET/POST/PATCH /admin/units` — `code`, `name`, `allows_fraction`)
-  - [ ] Document Types CRUD (`GET/POST/PATCH /admin/document-types` — `applies_to`, optional `country_code`, `is_required`, `has_expiry`, `is_active`)
+  - [x] Locales CRUD (`GET/POST/PATCH /admin/locales` — BCP-47 check, toggle `is_active`)
+  - [x] Currencies CRUD (`GET/POST/PATCH /admin/currencies` — ISO 4217 3-letter check, `minor_unit` `0..4`, atomic single `is_base = true` switch)
+  - [x] Countries CRUD (`GET/POST/PATCH /admin/countries` — ISO 3166-1 alpha-2, `default_currency_code`, `default_locale`, `phone_code`, `is_active`)
+  - [x] Country Regions CRUD (`GET/POST/PATCH /admin/countries/:code/regions` — `state`, `province`, `region`, `county`, `district`, `emirate`, `other`)
+  - [x] Units CRUD (`GET/POST/PATCH /admin/units` — `code`, `name`, `allows_fraction`)
+  - [x] Document Types CRUD (`GET/POST/PATCH /admin/document-types` — `applies_to`, optional `country_code`, `is_required`, `has_expiry`, `is_active`)
 
 ---
 
