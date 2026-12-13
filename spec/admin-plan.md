@@ -148,10 +148,10 @@ Step 1: Admin Auth, Own Profile Update, Password & MFA [Default Admin Feature]
 - **Strict Sub-Order:**
   1. `categories` -> 2. `brands` -> 3. `attributes` + `attribute_options` -> 4. `category_attributes`
 - **Checklist:**
-  - [ ] `AD-09` Categories CRUD + tree reorder (`GET/POST/PATCH/DELETE /admin/categories` — cycle check on `parent_id`, unique `slug`, `sort_order`, `is_active`)
-  - [ ] `AD-10` Brands CRUD (`GET/POST/PATCH/DELETE /admin/brands` — unique `name` & `slug`, `logo_url`, `is_active`)
-  - [ ] `AD-10` Attributes & attribute options CRUD (`GET/POST/PATCH /admin/attributes`, `POST/PATCH/DELETE /admin/attributes/:id/options`)
-  - [ ] `AD-09` Category-attribute schema mapping (`PUT/GET /admin/categories/:id/attributes` — `is_required`, `is_variant_axis`, `is_filterable`, `sort_order`)
+  - [x] `AD-09` Categories CRUD + tree reorder (`GET/POST/PATCH/DELETE /admin/categories` — cycle check on `parent_id`, unique `slug`, `sort_order`, `is_active`)
+  - [x] `AD-10` Brands CRUD (`GET/POST/PATCH/DELETE /admin/brands` — unique `name` & `slug`, `logo_url`, `is_active`)
+  - [x] `AD-10` Attributes & attribute options CRUD (`GET/POST/PATCH /admin/attributes`, `POST/PATCH/DELETE /admin/attributes/:id/options`)
+  - [x] `AD-09` Category-attribute schema mapping (`PUT/GET /admin/categories/:id/attributes` — `is_required`, `is_variant_axis`, `is_filterable`, `sort_order`)
 
 ---
 

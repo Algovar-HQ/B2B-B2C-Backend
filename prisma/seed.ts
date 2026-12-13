@@ -758,6 +758,66 @@ async function main(): Promise<void> {
 
       console.log(`Bootstrapped seller_owner account for ${seedSellerEmail}.`);
     }
+
+    // Baseline Catalog Taxonomy (Step 9)
+    const electronics = await prisma.category.upsert({
+      where: { slug: 'electronics' },
+      update: {},
+      create: { name: 'Electronics', slug: 'electronics', sortOrder: 1, isActive: true },
+    });
+    await prisma.category.upsert({
+      where: { slug: 'industrial-electronics' },
+      update: {},
+      create: {
+        parentId: electronics.id,
+        name: 'Industrial Electronics',
+        slug: 'industrial-electronics',
+        sortOrder: 1,
+        isActive: true,
+      },
+    });
+    await prisma.category.upsert({
+      where: { slug: 'apparel-textiles' },
+      update: {},
+      create: { name: 'Apparel & Textiles', slug: 'apparel-textiles', sortOrder: 2, isActive: true },
+    });
+
+    for (const brand of [
+      { name: 'Generic / OEM', slug: 'generic-oem', isActive: true },
+      { name: 'Apex Industrial', slug: 'apex-industrial', isActive: true },
+    ]) {
+      await prisma.brand.upsert({
+        where: { slug: brand.slug },
+        update: {},
+        create: brand,
+      });
+    }
+
+    const colorAttr = await prisma.attribute.upsert({
+      where: { code: 'color' },
+      update: {},
+      create: { code: 'color', name: 'Color', inputType: 'select' },
+    });
+    for (const [idx, value] of ['Black', 'White', 'Blue', 'Red'].entries()) {
+      await prisma.attributeOption.upsert({
+        where: { attributeId_value: { attributeId: colorAttr.id, value } },
+        update: {},
+        create: { attributeId: colorAttr.id, value, sortOrder: idx },
+      });
+    }
+
+    const sizeAttr = await prisma.attribute.upsert({
+      where: { code: 'size' },
+      update: {},
+      create: { code: 'size', name: 'Size', inputType: 'select' },
+    });
+    for (const [idx, value] of ['S', 'M', 'L', 'XL'].entries()) {
+      await prisma.attributeOption.upsert({
+        where: { attributeId_value: { attributeId: sizeAttr.id, value } },
+        update: {},
+        create: { attributeId: sizeAttr.id, value, sortOrder: idx },
+      });
+    }
   } finally {
     await prisma.$disconnect();
     await pool.end();

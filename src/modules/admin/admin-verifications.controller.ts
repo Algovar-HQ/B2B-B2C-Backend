@@ -5,7 +5,6 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { AdminVerificationsService } from './admin-verifications.service';
-import { RequireStaffMfa } from './decorators/require-staff-mfa.decorator';
 import {
   AdminCompaniesPageDto,
   type AdminCompaniesQuery,
@@ -26,7 +25,6 @@ import { PlatformStaffGuard } from './guards/platform-staff.guard';
 @ApiTags('Admin Verifications')
 @ApiBearerAuth()
 @UseGuards(PlatformStaffGuard)
-@RequireStaffMfa()
 @Roles('super_admin', 'platform_admin')
 @Controller('admin')
 export class AdminVerificationsController {

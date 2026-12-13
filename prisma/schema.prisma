@@ -713,3 +713,80 @@ model TaxRegistration {
   @@index([status])
   @@map("tax_registrations")
 }
+
+model Category {
+  id        BigInt   @id @default(autoincrement())
+  parentId  BigInt?  @map("parent_id")
+  name      String
+  slug      String   @unique
+  imageUrl  String?  @map("image_url")
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  parent             Category?           @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  children           Category[]          @relation("CategoryTree")
+  categoryAttributes CategoryAttribute[]
+
+  @@index([parentId])
+  @@index([sortOrder])
+  @@map("categories")
+}
+
+model Brand {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @unique
+  slug      String   @unique
+  logoUrl   String?  @map("logo_url")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("brands")
+}
+
+model Attribute {
+  id        BigInt   @id @default(autoincrement())
+  code      String   @unique
+  name      String
+  inputType String   @default("select") @map("input_type")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  options            AttributeOption[]
+  categoryAttributes CategoryAttribute[]
+
+  @@map("attributes")
+}
+
+model AttributeOption {
+  id          BigInt   @id @default(autoincrement())
+  attributeId BigInt   @map("attribute_id")
+  value       String
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  attribute Attribute @relation(fields: [attributeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([attributeId, value])
+  @@index([attributeId])
+  @@map("attribute_options")
+}
+
+model CategoryAttribute {
+  categoryId    BigInt   @map("category_id")
+  attributeId   BigInt   @map("attribute_id")
+  isRequired    Boolean  @default(false) @map("is_required")
+  isVariantAxis Boolean  @default(false) @map("is_variant_axis")
+  isFilterable  Boolean  @default(false) @map("is_filterable")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  category  Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  attribute Attribute @relation(fields: [attributeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([categoryId, attributeId])
+  @@index([attributeId])
+  @@map("category_attributes")
+}
