@@ -69,8 +69,8 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **SQL Tables:** `warehouses`, `suppliers`
 - **Why Before Listings & Inventory:** Seller orders and stock levels require an active `warehouse_id` belonging to the seller, and inbound procurement requires `suppliers`.
 - **Checklist:**
-  - [ ] Seller warehouses CRUD (`GET/POST/PATCH /sellers/:id/warehouses`, set default warehouse; `region` instead of `district`, unique `code`, tenant-safe `(id, seller_id)`)
-  - [ ] Seller suppliers CRUD (`GET/POST/PATCH /sellers/:id/suppliers`, with `country_code`, `region`, and country-scoped `tax_id` unique per `(seller_id, country_code, tax_id)`)
+  - [x] Seller warehouses CRUD (`GET/POST/PATCH /sellers/:id/warehouses`, set default warehouse; `region` instead of `district`, unique `code`, tenant-safe `(id, seller_id)`)
+  - [x] Seller suppliers CRUD (`GET/POST/PATCH /sellers/:id/suppliers`, with `country_code`, `region`, and country-scoped `tax_id` unique per `(seller_id, country_code, tax_id)`)
 
 ---
 

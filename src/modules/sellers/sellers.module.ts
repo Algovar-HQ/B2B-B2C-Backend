@@ -5,6 +5,8 @@ import { AuthModule } from '../auth/auth.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { SellerMemberGuard } from './guards/seller-member.guard';
+import { SellerMasterDataController } from './seller-master-data.controller';
+import { SellerMasterDataService } from './seller-master-data.service';
 import { SellersController } from './sellers.controller';
 import { SellersService } from './sellers.service';
 
@@ -23,8 +25,8 @@ import { SellersService } from './sellers.service';
       }),
     }),
   ],
-  controllers: [SellersController],
-  providers: [SellersService, SellerMemberGuard],
-  exports: [SellersService, SellerMemberGuard],
+  controllers: [SellersController, SellerMasterDataController],
+  providers: [SellersService, SellerMasterDataService, SellerMemberGuard],
+  exports: [SellersService, SellerMasterDataService, SellerMemberGuard],
 })
 export class SellersModule {}
