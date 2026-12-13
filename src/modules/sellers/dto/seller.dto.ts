@@ -448,7 +448,7 @@ export const createSellerPayoutMethodSchema = z.object({
   iban: z.string().trim().min(8).max(34).optional(),
   swift_bic: z.string().trim().min(8).max(11).optional(),
   bank_country_code: z.string().trim().toUpperCase().length(2).optional(),
-  account_currency_code: z.string().trim().toUpperCase().length(3).default('BDT'),
+  account_currency_code: z.string().trim().toUpperCase().length(3),
   is_default: z.boolean().default(false),
 });
 
@@ -482,11 +482,129 @@ export class CreateSellerPayoutMethodDto {
   @ApiPropertyOptional({ example: 'BD' })
   bank_country_code?: string;
 
-  @ApiPropertyOptional({ example: 'BDT' })
+  @ApiProperty({ example: 'USD' })
+  account_currency_code!: string;
+
+  @ApiPropertyOptional({ example: true })
+  is_default?: boolean;
+}
+
+export const updateSellerPayoutMethodSchema = z
+  .object({
+    type: z.enum(['bank', 'mfs']).optional(),
+    provider_name: z.string().trim().min(2).max(120).optional(),
+    account_holder_name: z.string().trim().min(2).max(160).optional(),
+    account_number: z.string().trim().min(4).max(64).optional(),
+    branch_name: z.string().trim().min(2).max(120).nullable().optional(),
+    bank_name: z.string().trim().min(2).max(120).nullable().optional(),
+    iban: z.string().trim().min(8).max(34).nullable().optional(),
+    swift_bic: z.string().trim().min(8).max(11).nullable().optional(),
+    bank_country_code: z.string().trim().toUpperCase().length(2).nullable().optional(),
+    account_currency_code: z.string().trim().toUpperCase().length(3).optional(),
+    is_default: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  });
+
+export type UpdateSellerPayoutMethodInput = z.infer<typeof updateSellerPayoutMethodSchema>;
+
+export class UpdateSellerPayoutMethodDto {
+  @ApiPropertyOptional({ example: 'bank', enum: ['bank', 'mfs'] })
+  type?: 'bank' | 'mfs';
+
+  @ApiPropertyOptional()
+  provider_name?: string;
+
+  @ApiPropertyOptional()
+  account_holder_name?: string;
+
+  @ApiPropertyOptional()
+  account_number?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  branch_name?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  bank_name?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  iban?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  swift_bic?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  bank_country_code?: string | null;
+
+  @ApiPropertyOptional({ example: 'USD' })
   account_currency_code?: string;
 
   @ApiPropertyOptional({ example: true })
   is_default?: boolean;
+}
+
+const isoDateOnlySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'expires_on must be YYYY-MM-DD');
+
+export const createSellerTaxRegistrationSchema = z.object({
+  country_code: z.string().trim().toUpperCase().length(2),
+  tax_type: z.string().trim().toUpperCase().min(2).max(20).default('VAT'),
+  tax_id: z.string().trim().min(2).max(64),
+  is_primary: z.boolean().default(false),
+  expires_on: z.preprocess(emptyToUndefined, isoDateOnlySchema.optional()),
+});
+
+export type CreateSellerTaxRegistrationInput = z.infer<typeof createSellerTaxRegistrationSchema>;
+
+export class CreateSellerTaxRegistrationDto {
+  @ApiProperty({ example: 'DE' })
+  country_code!: string;
+
+  @ApiPropertyOptional({ example: 'VAT' })
+  tax_type?: string;
+
+  @ApiProperty({ example: 'DE123456789' })
+  tax_id!: string;
+
+  @ApiPropertyOptional({ example: true })
+  is_primary?: boolean;
+
+  @ApiPropertyOptional({ example: '2028-12-31' })
+  expires_on?: string;
+}
+
+export const updateSellerTaxRegistrationSchema = z
+  .object({
+    country_code: z.string().trim().toUpperCase().length(2).optional(),
+    tax_type: z.string().trim().toUpperCase().min(2).max(20).optional(),
+    tax_id: z.string().trim().min(2).max(64).optional(),
+    is_primary: z.boolean().optional(),
+    expires_on: isoDateOnlySchema.nullable().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  });
+
+export type UpdateSellerTaxRegistrationInput = z.infer<typeof updateSellerTaxRegistrationSchema>;
+
+export class UpdateSellerTaxRegistrationDto {
+  @ApiPropertyOptional({ example: 'DE' })
+  country_code?: string;
+
+  @ApiPropertyOptional({ example: 'VAT' })
+  tax_type?: string;
+
+  @ApiPropertyOptional({ example: 'DE123456789' })
+  tax_id?: string;
+
+  @ApiPropertyOptional({ example: true })
+  is_primary?: boolean;
+
+  @ApiPropertyOptional({ example: '2028-12-31', nullable: true })
+  expires_on?: string | null;
 }
 
 export const createSellerPolicySchema = z.object({
@@ -806,6 +924,44 @@ export class SellerPolicyDto {
 
   @ApiProperty()
   created_at!: string;
+}
+
+export class SellerTaxRegistrationDto {
+  @ApiProperty({ example: '1' })
+  id!: string;
+
+  @ApiProperty({ example: '1' })
+  seller_id!: string;
+
+  @ApiProperty({ example: 'DE' })
+  country_code!: string;
+
+  @ApiProperty({ example: 'VAT' })
+  tax_type!: string;
+
+  @ApiProperty({ example: 'DE123456789' })
+  tax_id!: string;
+
+  @ApiProperty({ example: true })
+  is_primary!: boolean;
+
+  @ApiProperty({ example: 'pending', enum: ['pending', 'verified', 'rejected'] })
+  status!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  rejection_reason!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  verified_at!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  expires_on!: string | null;
+
+  @ApiProperty()
+  created_at!: string;
+
+  @ApiProperty()
+  updated_at!: string;
 }
 
 export class SellerActionResponseDto {

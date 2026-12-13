@@ -521,7 +521,7 @@ model SellerPayoutMethod {
   iban                   String?
   swiftBic               String?   @map("swift_bic")
   bankCountryCode        String?   @map("bank_country_code")
-  accountCurrencyCode    String    @default("BDT") @map("account_currency_code")
+  accountCurrencyCode    String    @map("account_currency_code")
   isDefault              Boolean   @default(false) @map("is_default")
   verifiedByUserId       BigInt?   @map("verified_by_user_id")
   verifiedAt             DateTime? @map("verified_at")

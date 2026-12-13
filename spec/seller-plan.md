@@ -57,9 +57,9 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **SQL Tables:** `seller_payout_methods`, `seller_policies`, `tax_registrations`
 - **Checklist:**
   - [x] `SL-03` List & add encrypted international payout methods (`GET/POST /sellers/:id/payout-methods` with `iban`, `swift_bic`, `bank_country_code`, `account_currency_code`, masked `account_last4`)
-  - [ ] `SL-03` **M0 International Alignment:** Remove `@default("BDT")` on `SellerPayoutMethod.accountCurrencyCode` in Prisma + add update/set-default/delete endpoints for payout methods
+  - [x] `SL-03` **M0 International Alignment:** Remove `@default("BDT")` on `SellerPayoutMethod.accountCurrencyCode` in Prisma + add update/set-default/delete endpoints for payout methods
   - [x] `SL-04` Publish & list versioned store policies (`GET/POST /sellers/:id/policies`, including `return_window_days`)
-  - [ ] `SL-05` Seller country tax registrations CRUD (`GET/POST/PATCH/DELETE /sellers/:id/tax-registrations` for VAT/GST/TIN across jurisdictions)
+  - [x] `SL-05` Seller country tax registrations CRUD (`GET/POST/PATCH/DELETE /sellers/:id/tax-registrations` for VAT/GST/TIN across jurisdictions)
 
 ---
 

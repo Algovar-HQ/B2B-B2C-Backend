@@ -6,6 +6,7 @@ import {
   type SellerPayoutMethod,
   type SellerPolicy,
   type SellerVerification,
+  type TaxRegistration,
 } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { AppConfigService } from '../../common/config/app-config.service';
@@ -35,6 +36,7 @@ import {
   type CreateSellerInvitationInput,
   type CreateSellerPayoutMethodInput,
   type CreateSellerPolicyInput,
+  type CreateSellerTaxRegistrationInput,
   type OnboardSellerInvitationInput,
   type OnboardSellerInvitationResponseDto,
   type SellerActionResponseDto,
@@ -44,10 +46,13 @@ import {
   type SellerMemberDto,
   type SellerPayoutMethodDto,
   type SellerPolicyDto,
+  type SellerTaxRegistrationDto,
   type SellerVerificationDto,
   type SellerWithMembershipDto,
   type UpdateSellerInput,
   type UpdateSellerMemberInput,
+  type UpdateSellerPayoutMethodInput,
+  type UpdateSellerTaxRegistrationInput,
   type VerifySellerInput,
 } from './dto/seller.dto';
 
@@ -1018,6 +1023,11 @@ export class SellersService {
     const last4 = input.account_number.slice(-4);
 
     const created = await this.prisma.$transaction(async (tx) => {
+      await this.validateInternationalRefsTx(tx, {
+        countryCode: input.bank_country_code,
+        currencyCodes: [input.account_currency_code],
+      });
+
       if (input.is_default) {
         await tx.sellerPayoutMethod.updateMany({
           where: { sellerId, isDefault: true },
@@ -1057,6 +1067,365 @@ export class SellersService {
     });
 
     return this.toPayoutMethodDto(created);
+  }
+
+  async updatePayoutMethod(
+    rawSellerId: string,
+    rawMethodId: string,
+    rawActorId: string,
+    input: UpdateSellerPayoutMethodInput,
+  ): Promise<SellerPayoutMethodDto> {
+    const sellerId = this.parseId(rawSellerId, 'seller ID');
+    const methodId = this.parseId(rawMethodId, 'payout method ID');
+    const actorId = this.parseId(rawActorId, 'user ID');
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.sellerPayoutMethod.findFirst({
+        where: { id: methodId, sellerId },
+      });
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'Payout method not found',
+        });
+      }
+
+      await this.validateInternationalRefsTx(tx, {
+        countryCode: input.bank_country_code ?? undefined,
+        currencyCodes: input.account_currency_code ? [input.account_currency_code] : [],
+      });
+
+      if (input.is_default) {
+        await tx.sellerPayoutMethod.updateMany({
+          where: { sellerId, isDefault: true, id: { not: methodId } },
+          data: { isDefault: false },
+        });
+      }
+
+      const encryptedUpdate = input.account_number
+        ? {
+            accountNumberEncrypted: encryptSecret(
+              input.account_number,
+              this.config.mfaEncryptionKey,
+            ),
+            accountLast4: input.account_number.slice(-4),
+          }
+        : {};
+
+      return tx.sellerPayoutMethod.update({
+        where: { id: methodId },
+        data: {
+          ...(input.type !== undefined ? { type: input.type } : {}),
+          ...(input.provider_name !== undefined ? { providerName: input.provider_name } : {}),
+          ...(input.account_holder_name !== undefined
+            ? { accountHolderName: input.account_holder_name }
+            : {}),
+          ...encryptedUpdate,
+          ...(input.branch_name !== undefined ? { branchName: input.branch_name } : {}),
+          ...(input.bank_name !== undefined ? { bankName: input.bank_name } : {}),
+          ...(input.iban !== undefined ? { iban: input.iban } : {}),
+          ...(input.swift_bic !== undefined ? { swiftBic: input.swift_bic } : {}),
+          ...(input.bank_country_code !== undefined
+            ? { bankCountryCode: input.bank_country_code }
+            : {}),
+          ...(input.account_currency_code !== undefined
+            ? { accountCurrencyCode: input.account_currency_code }
+            : {}),
+          ...(input.is_default !== undefined ? { isDefault: input.is_default } : {}),
+        },
+      });
+    });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'SELLER_PAYOUT_METHOD_UPDATED',
+      entityType: 'seller_payout_method',
+      entityId: updated.id.toString(),
+      newValues: { seller_id: rawSellerId, is_default: updated.isDefault },
+    });
+
+    return this.toPayoutMethodDto(updated);
+  }
+
+  async setDefaultPayoutMethod(
+    rawSellerId: string,
+    rawMethodId: string,
+    rawActorId: string,
+  ): Promise<SellerPayoutMethodDto> {
+    const sellerId = this.parseId(rawSellerId, 'seller ID');
+    const methodId = this.parseId(rawMethodId, 'payout method ID');
+    const actorId = this.parseId(rawActorId, 'user ID');
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.sellerPayoutMethod.findFirst({
+        where: { id: methodId, sellerId },
+      });
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'Payout method not found',
+        });
+      }
+
+      await tx.sellerPayoutMethod.updateMany({
+        where: { sellerId, isDefault: true, id: { not: methodId } },
+        data: { isDefault: false },
+      });
+
+      return tx.sellerPayoutMethod.update({
+        where: { id: methodId },
+        data: { isDefault: true },
+      });
+    });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'SELLER_PAYOUT_METHOD_SET_DEFAULT',
+      entityType: 'seller_payout_method',
+      entityId: updated.id.toString(),
+      newValues: { seller_id: rawSellerId },
+    });
+
+    return this.toPayoutMethodDto(updated);
+  }
+
+  async deletePayoutMethod(
+    rawSellerId: string,
+    rawMethodId: string,
+    rawActorId: string,
+  ): Promise<SellerActionResponseDto> {
+    const sellerId = this.parseId(rawSellerId, 'seller ID');
+    const methodId = this.parseId(rawMethodId, 'payout method ID');
+    const actorId = this.parseId(rawActorId, 'user ID');
+
+    const existing = await this.prisma.sellerPayoutMethod.findFirst({
+      where: { id: methodId, sellerId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'Payout method not found',
+      });
+    }
+
+    await this.prisma.sellerPayoutMethod.delete({ where: { id: methodId } });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'SELLER_PAYOUT_METHOD_DELETED',
+      entityType: 'seller_payout_method',
+      entityId: rawMethodId,
+      oldValues: { seller_id: rawSellerId },
+    });
+
+    return { success: true, message: 'Payout method deleted' };
+  }
+
+  async listTaxRegistrations(rawSellerId: string): Promise<SellerTaxRegistrationDto[]> {
+    const sellerId = this.parseId(rawSellerId, 'seller ID');
+    const items = await this.prisma.taxRegistration.findMany({
+      where: { sellerId },
+      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
+    });
+    return items.map((item) => this.toTaxRegistrationDto(item));
+  }
+
+  async createTaxRegistration(
+    rawSellerId: string,
+    rawActorId: string,
+    input: CreateSellerTaxRegistrationInput,
+  ): Promise<SellerTaxRegistrationDto> {
+    const sellerId = this.parseId(rawSellerId, 'seller ID');
+    const actorId = this.parseId(rawActorId, 'user ID');
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      await this.validateInternationalRefsTx(tx, {
+        countryCode: input.country_code,
+      });
+
+      const conflict = await tx.taxRegistration.findFirst({
+        where: {
+          countryCode: input.country_code,
+          taxType: input.tax_type,
+          taxId: input.tax_id,
+        },
+        select: { id: true },
+      });
+      if (conflict) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          message: 'This tax registration is already registered in the selected country',
+        });
+      }
+
+      if (input.is_primary) {
+        await tx.taxRegistration.updateMany({
+          where: { sellerId, isPrimary: true },
+          data: { isPrimary: false },
+        });
+      }
+
+      return tx.taxRegistration.create({
+        data: {
+          sellerId,
+          countryCode: input.country_code,
+          taxType: input.tax_type,
+          taxId: input.tax_id,
+          isPrimary: input.is_primary,
+          expiresOn: input.expires_on ? new Date(`${input.expires_on}T00:00:00.000Z`) : null,
+        },
+      });
+    });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'SELLER_TAX_REGISTRATION_CREATED',
+      entityType: 'tax_registration',
+      entityId: created.id.toString(),
+      newValues: {
+        seller_id: rawSellerId,
+        country_code: created.countryCode,
+        tax_type: created.taxType,
+      },
+    });
+
+    return this.toTaxRegistrationDto(created);
+  }
+
+  async updateTaxRegistration(
+    rawSellerId: string,
+    rawRegistrationId: string,
+    rawActorId: string,
+    input: UpdateSellerTaxRegistrationInput,
+  ): Promise<SellerTaxRegistrationDto> {
+    const sellerId = this.parseId(rawSellerId, 'seller ID');
+    const registrationId = this.parseId(rawRegistrationId, 'tax registration ID');
+    const actorId = this.parseId(rawActorId, 'user ID');
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.taxRegistration.findFirst({
+        where: { id: registrationId, sellerId },
+      });
+      if (!existing) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'Tax registration not found',
+        });
+      }
+
+      const nextCountry = input.country_code ?? existing.countryCode;
+      const nextTaxType = input.tax_type ?? existing.taxType;
+      const nextTaxId = input.tax_id ?? existing.taxId;
+      const identityChanged =
+        nextCountry !== existing.countryCode ||
+        nextTaxType !== existing.taxType ||
+        nextTaxId !== existing.taxId;
+
+      if (input.country_code) {
+        await this.validateInternationalRefsTx(tx, {
+          countryCode: input.country_code,
+        });
+      }
+
+      if (identityChanged) {
+        const conflict = await tx.taxRegistration.findFirst({
+          where: {
+            countryCode: nextCountry,
+            taxType: nextTaxType,
+            taxId: nextTaxId,
+            id: { not: registrationId },
+          },
+          select: { id: true },
+        });
+        if (conflict) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            code: ErrorCode.CONFLICT,
+            message: 'This tax registration is already registered in the selected country',
+          });
+        }
+      }
+
+      if (input.is_primary) {
+        await tx.taxRegistration.updateMany({
+          where: { sellerId, isPrimary: true, id: { not: registrationId } },
+          data: { isPrimary: false },
+        });
+      }
+
+      return tx.taxRegistration.update({
+        where: { id: registrationId },
+        data: {
+          ...(input.country_code !== undefined ? { countryCode: input.country_code } : {}),
+          ...(input.tax_type !== undefined ? { taxType: input.tax_type } : {}),
+          ...(input.tax_id !== undefined ? { taxId: input.tax_id } : {}),
+          ...(input.is_primary !== undefined ? { isPrimary: input.is_primary } : {}),
+          ...(input.expires_on !== undefined
+            ? {
+                expiresOn: input.expires_on ? new Date(`${input.expires_on}T00:00:00.000Z`) : null,
+              }
+            : {}),
+          ...(identityChanged
+            ? {
+                status: 'pending',
+                rejectionReason: null,
+                verifiedAt: null,
+                verifiedByUserId: null,
+              }
+            : {}),
+        },
+      });
+    });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'SELLER_TAX_REGISTRATION_UPDATED',
+      entityType: 'tax_registration',
+      entityId: updated.id.toString(),
+      newValues: { seller_id: rawSellerId, status: updated.status },
+    });
+
+    return this.toTaxRegistrationDto(updated);
+  }
+
+  async deleteTaxRegistration(
+    rawSellerId: string,
+    rawRegistrationId: string,
+    rawActorId: string,
+  ): Promise<SellerActionResponseDto> {
+    const sellerId = this.parseId(rawSellerId, 'seller ID');
+    const registrationId = this.parseId(rawRegistrationId, 'tax registration ID');
+    const actorId = this.parseId(rawActorId, 'user ID');
+
+    const existing = await this.prisma.taxRegistration.findFirst({
+      where: { id: registrationId, sellerId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'Tax registration not found',
+      });
+    }
+
+    await this.prisma.taxRegistration.delete({ where: { id: registrationId } });
+
+    await this.auditLog?.record({
+      actorUserId: actorId,
+      action: 'SELLER_TAX_REGISTRATION_DELETED',
+      entityType: 'tax_registration',
+      entityId: rawRegistrationId,
+      oldValues: { seller_id: rawSellerId },
+    });
+
+    return { success: true, message: 'Tax registration deleted' };
   }
 
   async listPolicies(rawSellerId: string): Promise<SellerPolicyDto[]> {
@@ -1440,7 +1809,7 @@ export class SellersService {
       iban: item.iban ?? null,
       swift_bic: item.swiftBic ?? null,
       bank_country_code: item.bankCountryCode ?? null,
-      account_currency_code: item.accountCurrencyCode ?? 'BDT',
+      account_currency_code: item.accountCurrencyCode,
       is_default: item.isDefault,
       verified_at: item.verifiedAt ? item.verifiedAt.toISOString() : null,
       created_at: item.createdAt.toISOString(),
@@ -1457,6 +1826,23 @@ export class SellersService {
       return_window_days: policy.returnWindowDays,
       effective_from: policy.effectiveFrom.toISOString(),
       created_at: policy.createdAt.toISOString(),
+    };
+  }
+
+  private toTaxRegistrationDto(item: TaxRegistration): SellerTaxRegistrationDto {
+    return {
+      id: item.id.toString(),
+      seller_id: item.sellerId ? item.sellerId.toString() : '',
+      country_code: item.countryCode,
+      tax_type: item.taxType,
+      tax_id: item.taxId,
+      is_primary: item.isPrimary,
+      status: item.status,
+      rejection_reason: item.rejectionReason ?? null,
+      verified_at: item.verifiedAt ? item.verifiedAt.toISOString() : null,
+      expires_on: item.expiresOn ? item.expiresOn.toISOString().slice(0, 10) : null,
+      created_at: item.createdAt.toISOString(),
+      updated_at: item.updatedAt.toISOString(),
     };
   }
 }
