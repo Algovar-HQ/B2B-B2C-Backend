@@ -138,8 +138,8 @@ Step 1: Store Onboarding, KYC & Team Members [Done / Align M0]
 - **Prerequisites:** Step 5 (`SL-08` `listings`), Admin `AD-05` (`currencies`, `countries`)
 - **SQL Tables:** `promotions`, `promotion_targets`
 - **Checklist:**
-  - [ ] Seller promotions CRUD (`GET/POST/PATCH /sellers/:id/promotions` — `percent`/`fixed`/`free_shipping`, `channel` `all`/`b2c`/`b2b`, `currency_code`, `country_code`, usage limits, active window)
-  - [ ] Promotion target scoping (`PUT/GET /sellers/:id/promotions/:promoId/targets` — restrict to seller's `listing_id`, `product_id`, or `category_id`)
+  - [x] Seller promotions CRUD (`GET/POST/PATCH /sellers/:id/promotions` — `percent`/`fixed`/`free_shipping`, `channel` `all`/`b2c`/`b2b`, `currency_code`, `country_code`, usage limits, active window)
+  - [x] Promotion target scoping (`PUT/GET /sellers/:id/promotions/:promoId/targets` — restrict to seller's `listing_id`, `product_id`, or `category_id`)
 
 ---
 

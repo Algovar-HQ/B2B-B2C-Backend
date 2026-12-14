@@ -13,6 +13,8 @@ import { SellerMasterDataController } from './seller-master-data.controller';
 import { SellerMasterDataService } from './seller-master-data.service';
 import { SellerPricingController } from './seller-pricing.controller';
 import { SellerPricingService } from './seller-pricing.service';
+import { SellerPromotionsController } from './seller-promotions.controller';
+import { SellerPromotionsService } from './seller-promotions.service';
 import {
   SellerProductMediaStreamController,
   SellerProductsController,
@@ -47,6 +49,7 @@ import { SellersService } from './sellers.service';
     SellerPricingController,
     SellerInventoryController,
     SellerShippingController,
+    SellerPromotionsController,
   ],
   providers: [
     SellersService,
@@ -56,6 +59,7 @@ import { SellersService } from './sellers.service';
     SellerPricingService,
     SellerInventoryService,
     SellerShippingService,
+    SellerPromotionsService,
     SellerMemberGuard,
   ],
   exports: [
@@ -66,6 +70,7 @@ import { SellersService } from './sellers.service';
     SellerPricingService,
     SellerInventoryService,
     SellerShippingService,
+    SellerPromotionsService,
     SellerMemberGuard,
   ],
 })

@@ -49,6 +49,7 @@ model Currency {
   supplierPosCurrency    SupplierPurchaseOrder[]     @relation("SupplierPoCurrency")
   supplierPosBaseCurr    SupplierPurchaseOrder[]     @relation("SupplierPoBaseCurrency")
   supplierPoItemsCurr    SupplierPurchaseOrderItem[] @relation("SupplierPoItemCurrency")
+  promotions             Promotion[]
 
   @@map("currencies")
 }
@@ -84,6 +85,7 @@ model Country {
   shippingZoneAreas      ShippingZoneArea[]
   shippingMethodCountries ShippingMethodCountry[]
   priceLists              PriceList[]
+  promotions              Promotion[]
 
   @@map("countries")
 }
@@ -180,6 +182,7 @@ model User {
   askedQuestions               ProductQuestion[]    @relation("QuestionAuthor")
   answeredQuestions            ProductQuestion[]    @relation("QuestionAnswerer")
   reviews                      Review[]
+  createdPromotions            Promotion[]          @relation("PromotionCreator")
 
   @@map("users")
 }
@@ -485,6 +488,7 @@ model Seller {
   shippingMethods     ShippingMethod[]
   warehouses          Warehouse[]
   suppliers           Supplier[]
+  promotions          Promotion[]
 
   @@unique([countryCode, taxId], map: "uq_sellers_country_tax_id")
   @@index([verificationStatus])
@@ -777,6 +781,7 @@ model Category {
   children           Category[]          @relation("CategoryTree")
   categoryAttributes CategoryAttribute[]
   products           Product[]
+  promotionTargets   PromotionTarget[]
 
   @@index([parentId])
   @@index([sortOrder])
@@ -908,6 +913,7 @@ model Product {
   listings          Listing[]
   listingVariants   ListingVariant[]
   reviews           Review[]
+  promotionTargets  PromotionTarget[]
 
   @@index([categoryId])
   @@index([brandId])
@@ -1008,6 +1014,7 @@ model Listing {
   reviewedBy       User?             @relation("ListingReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   variants         ListingVariant[]
   questions        ProductQuestion[]
+  promotionTargets PromotionTarget[]
 
   @@unique([id, sellerId], map: "uq_listings_id_seller_id")
   @@unique([sellerId, productId])
@@ -1500,4 +1507,60 @@ model StockMovement {
   @@index([listingVariantId])
   @@index([goodsReceiptItemId])
   @@map("stock_movements")
+}
+
+model Promotion {
+  id                BigInt    @id @default(autoincrement())
+  sellerId          BigInt?   @map("seller_id")
+  name              String
+  code              String?   @unique(map: "uq_promotions_code")
+  type              String
+  value             Decimal   @default(0) @db.Decimal(14, 4)
+  channel           String    @default("all")
+  minOrderAmount    Decimal   @default(0) @map("min_order_amount") @db.Decimal(20, 4)
+  maxDiscountAmount Decimal?  @map("max_discount_amount") @db.Decimal(20, 4)
+  usageLimit        Int?      @map("usage_limit")
+  usageLimitPerUser Int?      @map("usage_limit_per_user")
+  isStackable       Boolean   @default(false) @map("is_stackable")
+  startsAt          DateTime  @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt            DateTime? @map("ends_at") @db.Timestamptz(6)
+  isActive          Boolean   @default(true) @map("is_active")
+  createdByUserId   BigInt    @map("created_by_user_id")
+  currencyCode      String?   @map("currency_code")
+  countryCode       String?   @map("country_code")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  seller    Seller?           @relation(fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdBy User              @relation("PromotionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  currency  Currency?         @relation(fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  country   Country?          @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  targets   PromotionTarget[]
+
+  @@index([sellerId])
+  @@index([createdByUserId])
+  @@index([currencyCode])
+  @@index([countryCode])
+  @@index([isActive])
+  @@map("promotions")
+}
+
+model PromotionTarget {
+  id          BigInt   @id @default(autoincrement())
+  promotionId BigInt   @map("promotion_id")
+  categoryId  BigInt?  @map("category_id")
+  productId   BigInt?  @map("product_id")
+  listingId   BigInt?  @map("listing_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product   Product?  @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  listing   Listing?  @relation(fields: [listingId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([promotionId])
+  @@index([categoryId])
+  @@index([productId])
+  @@index([listingId])
+  @@map("promotion_targets")
 }
