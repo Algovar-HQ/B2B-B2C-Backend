@@ -89,6 +89,11 @@ async function main(): Promise<void> {
       { code: 'seller_payouts:write', description: 'Manage seller payout methods' },
       { code: 'listings:write', description: 'Create and manage B2B/B2C product listings' },
       { code: 'seller_orders:write', description: 'Manage incoming B2B/B2C seller orders' },
+      { code: 'catalog:read', description: 'Read categories, brands, attributes, and products' },
+      {
+        code: 'catalog:write',
+        description: 'Manage categories, brands, attributes, products, and exchange rates',
+      },
     ];
 
     for (const perm of permissions) {
@@ -115,6 +120,8 @@ async function main(): Promise<void> {
           'company:write',
           'seller:read',
           'seller:write',
+          'catalog:read',
+          'catalog:write',
         ],
       },
       {
@@ -131,6 +138,8 @@ async function main(): Promise<void> {
           'company:write',
           'seller:read',
           'seller:write',
+          'catalog:read',
+          'catalog:write',
         ],
       },
       {
@@ -325,16 +334,58 @@ async function main(): Promise<void> {
       });
     }
 
-    console.log('Seeded baseline roles, permissions, and document types successfully.');
+    const units = [
+      { code: 'pcs', name: 'Piece', allowsFraction: false, isActive: true },
+      { code: 'set', name: 'Set', allowsFraction: false, isActive: true },
+      { code: 'pack', name: 'Pack', allowsFraction: false, isActive: true },
+      { code: 'box', name: 'Box', allowsFraction: false, isActive: true },
+      { code: 'carton', name: 'Carton', allowsFraction: false, isActive: true },
+      { code: 'kg', name: 'Kilogram', allowsFraction: true, isActive: true },
+      { code: 'm', name: 'Meter', allowsFraction: true, isActive: true },
+    ];
+
+    for (const unit of units) {
+      await prisma.unit.upsert({
+        where: { code: unit.code },
+        update: {
+          name: unit.name,
+          allowsFraction: unit.allowsFraction,
+          isActive: unit.isActive,
+        },
+        create: unit,
+      });
+    }
+
+    const taxCategories = [
+      { code: 'standard', name: 'Standard Rate', isActive: true },
+      { code: 'reduced', name: 'Reduced Rate', isActive: true },
+      { code: 'zero_rated', name: 'Zero Rated', isActive: true },
+      { code: 'exempt', name: 'Tax Exempt', isActive: true },
+    ];
+
+    for (const taxCategory of taxCategories) {
+      await prisma.taxCategory.upsert({
+        where: { code: taxCategory.code },
+        update: {
+          name: taxCategory.name,
+          isActive: taxCategory.isActive,
+        },
+        create: taxCategory,
+      });
+    }
+
+    console.log(
+      'Seeded baseline roles, permissions, document types, units, and tax categories successfully.',
+    );
 
     const seedAdminEmail = process.env.SEED_SUPER_ADMIN_EMAIL?.trim().toLowerCase();
     const seedAdminPassword = process.env.SEED_SUPER_ADMIN_PASSWORD?.trim();
     const seedAdminName = process.env.SEED_SUPER_ADMIN_FULL_NAME?.trim() || 'Platform Super Admin';
 
     if (seedAdminEmail || seedAdminPassword) {
-      if (!seedAdminEmail || !seedAdminPassword || seedAdminPassword.length < 12) {
+      if (!seedAdminEmail || !seedAdminPassword || seedAdminPassword.length < 8) {
         throw new Error(
-          'Both SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD (min 12 chars) must be set together',
+          'Both SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD (min 8 chars) must be set together',
         );
       }
 

@@ -3,6 +3,8 @@ import { HttpStatus } from '@nestjs/common';
 import { type Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { type AppConfigService } from '../../../common/config/app-config.service';
+import { IS_OPTIONAL_AUTH_KEY } from '../../../common/decorators/optional-auth.decorator';
+import { IS_PUBLIC_KEY } from '../../../common/decorators/public.decorator';
 import { AppException } from '../../../common/errors/app.exception';
 import { ErrorCode } from '../../../common/errors/error-codes';
 import { type PrismaService } from '../../../database/prisma.service';
@@ -171,5 +173,53 @@ describe('JwtAuthGuard', () => {
     expect(request.user).toMatchObject({ fullName: 'DB User', roles: ['customer'] });
     expect(authCache.setSessionActive).toHaveBeenCalled();
     expect(authCache.setUser).toHaveBeenCalled();
+  });
+
+  it('allows guests and populates user when valid token is sent on @OptionalAuth() routes', async () => {
+    const reflector = {
+      getAllAndOverride: (key: string) => key === IS_PUBLIC_KEY || key === IS_OPTIONAL_AUTH_KEY,
+    } as unknown as Reflector;
+
+    const authCache = {
+      getSession: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+        userId: '42',
+        active: true,
+        expiresAtMs: Date.now() + 60_000,
+      }),
+      getUser: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+        isActive: true,
+        fullName: 'B2B Buyer',
+        roles: ['b2b_buyer'],
+        permissions: ['company:read'],
+      }),
+    } as unknown as AuthCacheService;
+
+    const guard = new JwtAuthGuard(
+      reflector,
+      jwtService,
+      config,
+      {} as PrismaService,
+      {} as UsersService,
+      authCache,
+    );
+
+    // Guest without token -> allowed, no user
+    const guest = createHttpContext();
+    await expect(guard.canActivate(guest.context)).resolves.toBe(true);
+    expect(guest.request.user).toBeUndefined();
+
+    // Authenticated user with valid token -> allowed, user populated
+    const token = await signAccessToken();
+    const authed = createHttpContext(`Bearer ${token}`);
+    await expect(guard.canActivate(authed.context)).resolves.toBe(true);
+    expect(authed.request.user).toMatchObject({
+      id: '42',
+      roles: ['b2b_buyer'],
+    });
+
+    // Invalid token on optional auth route -> falls back to guest
+    const bad = createHttpContext('Bearer invalid.token.value');
+    await expect(guard.canActivate(bad.context)).resolves.toBe(true);
+    expect(bad.request.user).toBeUndefined();
   });
 });
