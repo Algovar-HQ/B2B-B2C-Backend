@@ -15,6 +15,7 @@ import { CatalogModule } from './modules/catalog/catalog.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { HealthModule } from './modules/health/health.module';
+import { ListingsModule } from './modules/listings/listings.module';
 import { PlatformStaffModule } from './modules/platform-staff/platform-staff.module';
 import { PricingModule } from './modules/pricing/pricing.module';
 import { SellersModule } from './modules/sellers/sellers.module';
@@ -36,6 +37,7 @@ import { RedisModule } from './redis/redis.module';
     PlatformStaffModule,
     CatalogModule,
     PricingModule,
+    ListingsModule,
   ],
   providers: [
     {
