@@ -305,7 +305,7 @@ describe('SellerProductsService', () => {
     expect(result.message).toBe('Product media deleted');
     expect(deleteMediaMock).toHaveBeenCalledWith({ where: { id: BigInt(50) } });
     expect(storage.deleteObject).toHaveBeenCalledWith(
-      'catalog/product/100/123e4567-e89b-12d3-a456-426614174000.webp',
+      'catalog/products/100/123e4567-e89b-12d3-a456-426614174000.webp',
     );
   });
 });

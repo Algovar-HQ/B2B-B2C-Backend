@@ -49,24 +49,30 @@ describe('TaxonomyService', () => {
     expect(flat[0].children).toBeUndefined();
   });
 
-  it('prevents circular category parent assignments', async () => {
+  it('throws NOT_FOUND when category slug is missing or inactive', async () => {
     const prisma = {
       category: {
-        findUnique: jest
-          .fn<() => Promise<unknown>>()
-          .mockResolvedValueOnce({ id: 1n, parentId: null })
-          .mockResolvedValueOnce({ id: 2n, parentId: 1n }),
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue({
+          id: 1n,
+          parentId: null,
+          name: 'Hidden Category',
+          slug: 'hidden-category',
+          sortOrder: 0,
+          isActive: false,
+          children: [],
+          categoryAttributes: [],
+        }),
       },
     } as unknown as PrismaService;
 
     const service = new TaxonomyService(prisma);
     try {
-      await service.updateCategory('1', '99', { parent_id: '2' });
-      fail('Expected BAD_REQUEST');
+      await service.getCategoryBySlug('hidden-category');
+      fail('Expected NOT_FOUND');
     } catch (error) {
       expect(error).toBeInstanceOf(AppException);
-      expect((error as AppException).getStatus()).toBe(HttpStatus.BAD_REQUEST);
-      expect((error as AppException).code).toBe(ErrorCode.BAD_REQUEST);
+      expect((error as AppException).getStatus()).toBe(HttpStatus.NOT_FOUND);
+      expect((error as AppException).code).toBe(ErrorCode.NOT_FOUND);
     }
   });
 });

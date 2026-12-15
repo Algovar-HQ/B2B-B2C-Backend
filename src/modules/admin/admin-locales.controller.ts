@@ -19,7 +19,7 @@ import {
 import { PlatformStaffGuard } from './guards/platform-staff.guard';
 
 @ApiTags('Admin Multi-Language (Locales)')
-@ApiBearerAuth()
+@ApiBearerAuth('JWT-auth')
 @UseGuards(PlatformStaffGuard)
 @Controller('admin/locales')
 export class AdminLocalesController {

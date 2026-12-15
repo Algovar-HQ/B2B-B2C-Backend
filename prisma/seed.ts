@@ -969,7 +969,12 @@ async function main(): Promise<void> {
     await prisma.category.upsert({
       where: { slug: 'apparel-textiles' },
       update: {},
-      create: { name: 'Apparel & Textiles', slug: 'apparel-textiles', sortOrder: 2, isActive: true },
+      create: {
+        name: 'Apparel & Textiles',
+        slug: 'apparel-textiles',
+        sortOrder: 2,
+        isActive: true,
+      },
     });
 
     for (const brand of [
@@ -1386,7 +1391,8 @@ async function main(): Promise<void> {
               {
                 listingId: seededListings[1].id,
                 userId: firstUser.id,
-                question: 'Does this scanner support DataMatrix and QR codes on curved metal labels?',
+                question:
+                  'Does this scanner support DataMatrix and QR codes on curved metal labels?',
                 answer: 'Yes, it reads 1D, QR, and DataMatrix codes up to 45cm away.',
                 answeredByUserId: firstUser.id,
                 answeredAt: new Date(),

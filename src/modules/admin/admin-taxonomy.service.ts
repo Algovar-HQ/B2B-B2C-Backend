@@ -1249,7 +1249,8 @@ export class AdminTaxonomyService {
       });
     }
 
-    this.parseId(rawId, kind === 'categories' ? 'category' : 'brand');
+    const idLabel = kind === 'categories' ? 'category' : kind === 'brands' ? 'brand' : 'product';
+    this.parseId(rawId, idLabel);
     const match = /^[0-9a-f-]{36}\.(jpg|png|webp)$/.exec(fileName);
     if (!match) {
       throw new AppException({
@@ -1261,6 +1262,15 @@ export class AdminTaxonomyService {
 
     const mimeType =
       match[1] === 'png' ? 'image/png' : match[1] === 'webp' ? 'image/webp' : 'image/jpeg';
+    if (kind === 'products') {
+      try {
+        const stream = await this.storage.getObjectStream(`catalog/products/${rawId}/${fileName}`);
+        return { stream, mimeType };
+      } catch {
+        const stream = await this.storage.getObjectStream(`catalog/product/${rawId}/${fileName}`);
+        return { stream, mimeType };
+      }
+    }
     const stream = await this.storage.getObjectStream(`taxonomy/${kind}/${rawId}/${fileName}`);
     return { stream, mimeType };
   }

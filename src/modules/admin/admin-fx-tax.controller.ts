@@ -48,7 +48,7 @@ import {
 import { PlatformStaffGuard } from './guards/platform-staff.guard';
 
 @ApiTags('Admin FX & Tax Engine')
-@ApiBearerAuth()
+@ApiBearerAuth('JWT-auth')
 @UseGuards(PlatformStaffGuard)
 @Controller('admin')
 export class AdminFxTaxController {

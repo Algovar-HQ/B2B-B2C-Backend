@@ -44,7 +44,7 @@ import {
 import { PlatformStaffGuard } from './guards/platform-staff.guard';
 
 @ApiTags('Admin Translations & Notification Templates')
-@ApiBearerAuth()
+@ApiBearerAuth('JWT-auth')
 @UseGuards(PlatformStaffGuard)
 @Controller('admin')
 export class AdminCommunicationsController {
