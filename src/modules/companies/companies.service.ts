@@ -3,6 +3,7 @@ import { type Company, type Document, Prisma } from '@prisma/client';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
+import { buildPaginationMeta } from '../../common/validation/query.schema';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogService } from '../audit/audit-log.service';
 import {
@@ -14,6 +15,8 @@ import { type UploadedDocumentFile } from '../documents/dto/document.dto';
 import {
   type CompanyDto,
   type CreateCompanyInput,
+  type ListCompaniesQuery,
+  type PaginatedCompaniesResponseDto,
   type UpdateCompanyInput,
   type VerifyCompanyInput,
 } from './dto/company.dto';
@@ -172,6 +175,60 @@ export class CompaniesService {
       `Created company ${created.id.toString()} by user ${rawUserId} (${documents.length} documents)`,
     );
     return this.toCompanyDto(created, documents);
+  }
+
+  async listCompanies(query: ListCompaniesQuery): Promise<PaginatedCompaniesResponseDto> {
+    const {
+      page,
+      limit,
+      search,
+      verification_status: verificationStatus,
+      country_code: countryCode,
+      is_tax_exempt: isTaxExempt,
+    } = query;
+    const skip = (page - 1) * limit;
+
+    const conditions: Prisma.CompanyWhereInput[] = [];
+    if (search) {
+      conditions.push({
+        OR: [
+          { legalName: { contains: search, mode: 'insensitive' } },
+          { tradingName: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+          { phone: { contains: search, mode: 'insensitive' } },
+          { taxId: { contains: search, mode: 'insensitive' } },
+          { vatNumber: { contains: search, mode: 'insensitive' } },
+          { tradeLicenseNumber: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (verificationStatus !== undefined) {
+      conditions.push({ verificationStatus });
+    }
+    if (countryCode !== undefined) {
+      conditions.push({ countryCode });
+    }
+    if (isTaxExempt !== undefined) {
+      conditions.push({ isTaxExempt });
+    }
+
+    const where: Prisma.CompanyWhereInput =
+      conditions.length === 0 ? {} : conditions.length === 1 ? conditions[0] : { AND: conditions };
+
+    const [companies, total] = await this.prisma.$transaction([
+      this.prisma.company.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.company.count({ where }),
+    ]);
+
+    return {
+      items: companies.map((company) => this.toCompanyDto(company)),
+      meta: buildPaginationMeta(page, limit, total),
+    };
   }
 
   async getMyCompany(rawUserId: string): Promise<CompanyDto> {

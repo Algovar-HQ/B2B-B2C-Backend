@@ -141,204 +141,19 @@ async function main(): Promise<void> {
 
     const permissions = [
       {
-        code: 'users:read',
-        description: 'Read user profiles and user lists',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'users:write',
-        description: 'Manage user accounts and role assignments',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'roles:read',
-        description: 'Read roles and permissions',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'roles:write',
-        description: 'Manage roles and permissions',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'company:read',
-        description: 'Read company profile details',
-        allowedScopes: ['platform', 'company'],
-      },
-      {
-        code: 'company:write',
-        description: 'Manage company profile and verification',
-        allowedScopes: ['platform', 'company'],
-      },
-      {
-        code: 'po:create',
-        description: 'Create B2B purchase orders',
-        allowedScopes: ['company'],
-      },
-      {
-        code: 'rfq:create',
-        description: 'Create B2B requests for quotation',
-        allowedScopes: ['company'],
-      },
-      {
-        code: 'seller:read',
-        description: 'Read seller store details, KYC, and members',
-        allowedScopes: ['platform', 'seller'],
-      },
-      {
-        code: 'seller:write',
-        description: 'Manage seller store profile, KYC, and policies',
-        allowedScopes: ['platform', 'seller'],
-      },
-      {
-        code: 'staff:read',
-        description: 'Read platform staff members and invitations',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'staff:write',
-        description: 'Manage platform staff members and invitations',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'documents:read',
-        description: 'Read KYC and verification documents',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'documents:write',
-        description: 'Review, approve, or reject KYC documents',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'tax_registrations:read',
-        description: 'Read seller and company tax registrations',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'tax_registrations:write',
-        description: 'Verify or reject tax registrations',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'taxonomy:read',
-        description: 'Read catalog categories, brands, and attributes',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'taxonomy:write',
-        description: 'Manage catalog categories, brands, and attributes',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'settings:read',
-        description: 'Read platform settings',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'settings:write',
-        description: 'Update platform settings',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'locales:read',
-        description: 'Read supported languages and locales',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'locales:write',
-        description: 'Manage supported languages and default locale',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'translations:read',
-        description: 'Read platform translation overrides',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'translations:write',
-        description: 'Manage platform translation overrides',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'notifications:read',
-        description: 'Read notification templates',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'notifications:write',
-        description: 'Manage and preview notification templates',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'reference:read',
-        description: 'Read reference data (currencies, countries, units, document types)',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'reference:write',
-        description: 'Manage reference data (currencies, countries, units, document types)',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'fx_tax:read',
-        description: 'Read FX rates, tax categories, jurisdictions, and tax rates',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'fx_tax:write',
-        description: 'Manage FX rates, tax categories, jurisdictions, and tax rates',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'audit_logs:read',
-        description: 'Read platform audit logs',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'moderation:read',
-        description: 'Read seller listings, product Q&A, and review moderation queues',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'moderation:write',
-        description: 'Moderate seller listings, product Q&A, and customer reviews',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'shipping:read',
-        description: 'Read global carriers, shipping zones, methods, and rates',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'shipping:write',
-        description: 'Manage global carriers, shipping zones, methods, and rates',
-        allowedScopes: ['platform'],
-      },
-      {
-        code: 'seller_members:write',
-        description: 'Manage seller store team members and roles',
-        allowedScopes: ['seller'],
-      },
-      {
-        code: 'seller_invitations:write',
-        description: 'Send and revoke seller invitations',
-        allowedScopes: ['seller'],
-      },
-      {
-        code: 'seller_payouts:write',
-        description: 'Manage seller payout methods',
-        allowedScopes: ['seller'],
-      },
-      {
-        code: 'listings:write',
-        description: 'Create and manage B2B/B2C product listings',
-        allowedScopes: ['seller'],
-      },
-      {
         code: 'seller_orders:write',
         description: 'Manage incoming B2B/B2C seller orders',
         allowedScopes: ['seller'],
+      },
+      {
+        code: 'catalog:read',
+        description: 'Read categories, brands, attributes, and products',
+        allowedScopes: ['platform'],
+      },
+      {
+        code: 'catalog:write',
+        description: 'Manage categories, brands, attributes, products, and exchange rates',
+        allowedScopes: ['platform'],
       },
     ];
 
@@ -371,29 +186,10 @@ async function main(): Promise<void> {
           'company:write',
           'seller:read',
           'seller:write',
-          'documents:read',
-          'documents:write',
-          'tax_registrations:read',
-          'tax_registrations:write',
-          'taxonomy:read',
-          'taxonomy:write',
-          'settings:read',
-          'settings:write',
-          'locales:read',
-          'locales:write',
-          'translations:read',
-          'translations:write',
-          'notifications:read',
-          'notifications:write',
-          'reference:read',
-          'reference:write',
-          'fx_tax:read',
-          'fx_tax:write',
-          'audit_logs:read',
-          'moderation:read',
-          'moderation:write',
           'shipping:read',
           'shipping:write',
+          'catalog:read',
+          'catalog:write',
         ],
       },
       {
@@ -434,6 +230,8 @@ async function main(): Promise<void> {
           'moderation:write',
           'shipping:read',
           'shipping:write',
+          'catalog:read',
+          'catalog:write',
         ],
       },
       {
@@ -731,7 +529,9 @@ async function main(): Promise<void> {
       });
     }
 
-    console.log('Seeded baseline roles, permissions, and document types successfully.');
+    console.log(
+      'Seeded baseline roles, permissions, document types, units, tax categories, and settings successfully.',
+    );
 
     const isProd = process.env.NODE_ENV === 'production';
     const seedAdminEmail =

@@ -372,4 +372,83 @@ describe('CompaniesService', () => {
     ).rejects.toThrow('DB doc insert error');
     expect(cleanupStorageKeys).toHaveBeenCalledWith(['documents/company/201/orphan.pdf']);
   });
+
+  it('lists companies with pagination, search, and verification/country/tax-exempt filters', async () => {
+    const now = new Date();
+    const companyRow = {
+      id: 100n,
+      legalName: 'Apex Industrial Supplies Ltd.',
+      tradingName: 'Apex Supplies',
+      taxId: 'TIN-100',
+      vatNumber: 'VAT-200',
+      tradeLicenseNumber: 'TRAD-300',
+      email: 'ops@apex.com',
+      phone: '+8801712345678',
+      countryCode: 'US',
+      defaultCurrencyCode: 'USD',
+      defaultLocale: 'en',
+      timezone: 'America/New_York',
+      isTaxExempt: true,
+      taxExemptReference: 'EX-100',
+      taxExemptUntil: new Date('2027-12-31T00:00:00.000Z'),
+      verificationStatus: 'verified',
+      rejectionReason: null,
+      verifiedByUserId: 99n,
+      verifiedAt: now,
+      createdByUserId: 1n,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const findMany = jest.fn<() => Promise<unknown[]>>().mockResolvedValue([companyRow]);
+    const count = jest.fn<() => Promise<number>>().mockResolvedValue(25);
+    const prisma = {
+      company: { findMany, count },
+      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    } as unknown as PrismaService;
+
+    const service = new CompaniesService(prisma);
+    const result = await service.listCompanies({
+      page: 2,
+      limit: 10,
+      search: 'Apex',
+      verification_status: 'verified',
+      country_code: 'US',
+      is_tax_exempt: true,
+    });
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        AND: [
+          {
+            OR: [
+              { legalName: { contains: 'Apex', mode: 'insensitive' } },
+              { tradingName: { contains: 'Apex', mode: 'insensitive' } },
+              { email: { contains: 'Apex', mode: 'insensitive' } },
+              { phone: { contains: 'Apex', mode: 'insensitive' } },
+              { taxId: { contains: 'Apex', mode: 'insensitive' } },
+              { vatNumber: { contains: 'Apex', mode: 'insensitive' } },
+              { tradeLicenseNumber: { contains: 'Apex', mode: 'insensitive' } },
+            ],
+          },
+          { verificationStatus: 'verified' },
+          { countryCode: 'US' },
+          { isTaxExempt: true },
+        ],
+      },
+      skip: 10,
+      take: 10,
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].id).toBe('100');
+    expect(result.items[0].is_tax_exempt).toBe(true);
+    expect(result.meta).toEqual({
+      page: 2,
+      limit: 10,
+      total: 25,
+      total_pages: 3,
+    });
+  });
 });

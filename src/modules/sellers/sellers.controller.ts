@@ -55,10 +55,13 @@ import {
   CreateSellerTaxRegistrationDto,
   type CreateSellerTaxRegistrationInput,
   createSellerTaxRegistrationSchema,
+  type ListSellersQuery,
+  listSellersQuerySchema,
   OnboardSellerInvitationDto,
   type OnboardSellerInvitationInput,
   OnboardSellerInvitationResponseDto,
   onboardSellerInvitationSchema,
+  PaginatedSellersResponseDto,
   type PreviewSellerInvitationQuery,
   previewSellerInvitationQuerySchema,
   SellerActionResponseDto,
@@ -126,6 +129,30 @@ export class SellersController {
     @Body(new ZodValidationPipe(createSellerSchema)) body: CreateSellerInput,
   ): Promise<SellerDto> {
     return this.sellersService.createSeller(user.id, body, files);
+  }
+
+  @Get()
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('seller:read')
+  @ApiOperation({ summary: 'List seller stores (admin only)' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({
+    name: 'verification_status',
+    required: false,
+    enum: ['pending', 'approved', 'rejected'],
+  })
+  @ApiQuery({ name: 'country_code', required: false, type: String })
+  @ApiQuery({ name: 'payout_hold', required: false, type: Boolean })
+  @ApiResponse({ status: 200, type: PaginatedSellersResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  listSellers(
+    @Query(new ZodValidationPipe(listSellersQuerySchema)) query: ListSellersQuery,
+  ): Promise<PaginatedSellersResponseDto> {
+    return this.sellersService.listSellers(query);
   }
 
   @Get('mine')

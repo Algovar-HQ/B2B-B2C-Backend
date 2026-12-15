@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { type Request } from 'express';
 import { AppConfigService } from '../../../common/config/app-config.service';
+import { IS_OPTIONAL_AUTH_KEY } from '../../../common/decorators/optional-auth.decorator';
 import { IS_PUBLIC_KEY } from '../../../common/decorators/public.decorator';
 import { AppException } from '../../../common/errors/app.exception';
 import { ErrorCode } from '../../../common/errors/error-codes';
@@ -40,8 +41,12 @@ export class JwtAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
+    const isOptionalAuth = this.reflector.getAllAndOverride<boolean>(IS_OPTIONAL_AUTH_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
 
-    if (isPublic) {
+    if (isPublic && !isOptionalAuth) {
       return true;
     }
 
@@ -49,6 +54,9 @@ export class JwtAuthGuard implements CanActivate {
     const token = this.extractBearerToken(request);
 
     if (!token) {
+      if (isOptionalAuth) {
+        return true;
+      }
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         code: ErrorCode.UNAUTHORIZED,
@@ -93,6 +101,11 @@ export class JwtAuthGuard implements CanActivate {
 
       return true;
     } catch (error) {
+      if (isOptionalAuth) {
+        request.user = undefined;
+        return true;
+      }
+
       if (error instanceof AppException) {
         throw error;
       }

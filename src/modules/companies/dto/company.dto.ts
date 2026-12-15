@@ -1,13 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
+import {
+  emptyToUndefined,
+  optionalBooleanQuerySchema,
+  type PaginationMeta,
+  paginationQueryFields,
+} from '../../../common/validation/query.schema';
 import { DocumentDto } from '../../documents/dto/document.dto';
-
-function emptyToUndefined(value: unknown): unknown {
-  if (typeof value === 'string' && value.trim() === '') {
-    return undefined;
-  }
-  return value;
-}
 
 export const createCompanySchema = z.object({
   legal_name: z.string().trim().min(2).max(160),
@@ -257,4 +256,30 @@ export class CompanyDto {
 
   @ApiPropertyOptional({ type: [DocumentDto] })
   documents?: DocumentDto[];
+}
+
+export const listCompaniesQuerySchema = z.object({
+  ...paginationQueryFields,
+  search: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(100).optional()),
+  verification_status: z.preprocess(
+    emptyToUndefined,
+    z.enum(['pending', 'verified', 'rejected']).optional(),
+  ),
+  country_code: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().length(2).optional(),
+  ),
+  is_tax_exempt: optionalBooleanQuerySchema,
+});
+
+export type ListCompaniesQuery = z.infer<typeof listCompaniesQuerySchema>;
+
+export class PaginatedCompaniesResponseDto {
+  @ApiProperty({ type: [CompanyDto] })
+  items!: CompanyDto[];
+
+  @ApiProperty({
+    example: { page: 1, limit: 20, total: 1, total_pages: 1 },
+  })
+  meta!: PaginationMeta;
 }
