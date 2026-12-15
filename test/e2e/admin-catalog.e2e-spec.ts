@@ -122,6 +122,8 @@ function createCatalogMockPrisma() {
   ];
 
   const perms = [
+    { permission: { code: 'catalog:read' } },
+    { permission: { code: 'catalog:write' } },
     { permission: { code: 'moderation:read' } },
     { permission: { code: 'moderation:write' } },
   ];
@@ -338,7 +340,25 @@ describe('Admin Master Catalog & Moderation (e2e)', () => {
     await app?.close();
   });
 
-  it('moderates listings, Q&A, and reviews with RBAC protection', async () => {
+  it('manages master products & moderates products, listings, Q&A, and reviews with RBAC protection', async () => {
+    await request(app!.getHttpServer())
+      .get('/api/v1/admin/products')
+      .set('Authorization', `Bearer ${buyerToken}`)
+      .expect(403);
+
+    const productsListRes = await request(app!.getHttpServer())
+      .get('/api/v1/admin/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(productsListRes.body.items).toHaveLength(1);
+
+    const reviewProductRes = await request(app!.getHttpServer())
+      .patch('/api/v1/admin/products/10/review')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ decision: 'approved', review_note: 'Specs verified' })
+      .expect(200);
+    expect(reviewProductRes.body.status).toBe('approved');
+
     await request(app!.getHttpServer())
       .get('/api/v1/admin/listings')
       .set('Authorization', `Bearer ${buyerToken}`)

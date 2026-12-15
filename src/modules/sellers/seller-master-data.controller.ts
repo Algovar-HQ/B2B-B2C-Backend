@@ -46,8 +46,8 @@ import {
 import { SellerMemberGuard } from './guards/seller-member.guard';
 import { SellerMasterDataService } from './seller-master-data.service';
 
-@ApiTags('sellers')
-@ApiBearerAuth()
+@ApiTags('Sellers')
+@ApiBearerAuth('JWT-auth')
 @Controller('sellers/:id')
 @UseGuards(SellerMemberGuard)
 export class SellerMasterDataController {

@@ -34,8 +34,8 @@ import {
 import { SellerMemberGuard } from './guards/seller-member.guard';
 import { SellerShippingService } from './seller-shipping.service';
 
-@ApiTags('sellers')
-@ApiBearerAuth()
+@ApiTags('Sellers')
+@ApiBearerAuth('JWT-auth')
 @Controller('sellers/:id/shipping-methods')
 @UseGuards(SellerMemberGuard)
 export class SellerShippingController {

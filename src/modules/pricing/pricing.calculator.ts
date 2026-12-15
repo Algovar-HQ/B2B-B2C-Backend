@@ -88,6 +88,7 @@ export interface VariantPricingInput {
   b2bMaxOrderQty: string | null;
   b2bOrderIncrement: string;
   priceTiers: RawPriceTierInput[];
+  priceListTiers?: RawPriceTierInput[];
 }
 
 export interface ViewerPricingContext {
@@ -339,7 +340,8 @@ export function resolveVariantPrice(
     variant.sellerVerificationStatus !== 'approved' ||
     !['approved', 'active'].includes(variant.listingStatus) ||
     !variant.variantIsActive ||
-    variant.listingVisibility === 'hidden'
+    variant.listingVisibility === 'hidden' ||
+    variant.listingVisibility === 'private'
   ) {
     return baseUnavailable([
       { code: 'LISTING_UNAVAILABLE', message: 'This listing is not currently available for sale' },
@@ -408,8 +410,13 @@ export function resolveVariantPrice(
   );
 
   const b2bPricingVisible = channel === 'b2b' && viewer.isVerifiedB2bBuyer;
+  const activeContractTiers =
+    b2bPricingVisible && variant.priceListTiers && variant.priceListTiers.length > 0
+      ? variant.priceListTiers
+      : null;
+  const effectiveB2bTiers = activeContractTiers ?? variant.priceTiers;
   const tierRanges = b2bPricingVisible
-    ? computePriceTierRanges(variant.priceTiers, variant.allowsFraction, variant.currencyMinorUnit)
+    ? computePriceTierRanges(effectiveB2bTiers, variant.allowsFraction, variant.currencyMinorUnit)
     : [];
 
   let pricingSource: PricingSource = 'unavailable';
@@ -418,7 +425,7 @@ export function resolveVariantPrice(
   let nextTier: PriceTierRangeOutput | null = null;
 
   if (channel === 'b2b') {
-    const sortedTiers = [...variant.priceTiers].sort((a, b) => {
+    const sortedTiers = [...effectiveB2bTiers].sort((a, b) => {
       const diff =
         parseDecimalToScaled(a.minQty, QTY_SCALE) - parseDecimalToScaled(b.minQty, QTY_SCALE);
       return diff < 0n ? -1 : diff > 0n ? 1 : 0;
@@ -436,7 +443,7 @@ export function resolveVariantPrice(
       }
 
       if (matchedIndex >= 0) {
-        pricingSource = 'tier';
+        pricingSource = activeContractTiers ? 'price_list' : 'tier';
         resolvedPriceRaw = sortedTiers[matchedIndex].unitPrice;
         appliedTier = tierRanges[matchedIndex] ?? null;
         nextTier = tierRanges[matchedIndex + 1] ?? null;

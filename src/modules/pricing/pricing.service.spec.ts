@@ -1,7 +1,4 @@
 import { jest } from '@jest/globals';
-import { HttpStatus } from '@nestjs/common';
-import { AppException } from '../../common/errors/app.exception';
-import { ErrorCode } from '../../common/errors/error-codes';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { type PrismaService } from '../../database/prisma.service';
 import { PricingService } from './pricing.service';
@@ -16,40 +13,43 @@ describe('PricingService', () => {
     sessionId: '1',
   };
 
+  const sampleVariantRow = {
+    id: 101n,
+    isActive: true,
+    taxInclusive: false,
+    retailPrice: '160.0000',
+    compareAtPrice: null,
+    wholesalePrice: '146.0000',
+    minOrderQty: '1.000',
+    maxOrderQty: null,
+    orderIncrement: '1.000',
+    listing: {
+      status: 'approved',
+      visibility: 'public',
+      sellsB2c: true,
+      sellsB2b: true,
+      seller: { verificationStatus: 'approved' },
+    },
+    unit: { code: 'pcs', allowsFraction: false },
+    currency: { code: 'USD', minorUnit: 2 },
+    priceTiers: [
+      { minQty: '1.000', unitPrice: '146.0000', currencyCode: 'USD' },
+      { minQty: '5.000', unitPrice: '137.0000', currencyCode: 'USD' },
+    ],
+  };
+
   it('batch-resolves variants for verified B2B buyer and reports VARIANT_NOT_FOUND per missing item', async () => {
     const prisma = {
       company: {
         findUnique: jest
           .fn<() => Promise<unknown>>()
-          .mockResolvedValue({ verificationStatus: 'verified' }),
+          .mockResolvedValue({ id: 55n, verificationStatus: 'verified' }),
+      },
+      priceListItem: {
+        findMany: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
       },
       listingVariant: {
-        findMany: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([
-          {
-            id: 101n,
-            isActive: true,
-            taxInclusive: false,
-            retailPrice: '160.0000',
-            compareAtPrice: null,
-            wholesalePrice: '146.0000',
-            minOrderQty: '1.000',
-            maxOrderQty: null,
-            orderIncrement: '1.000',
-            listing: {
-              status: 'approved',
-              visibility: 'public',
-              sellsB2c: true,
-              sellsB2b: true,
-              seller: { verificationStatus: 'approved' },
-            },
-            unit: { code: 'pcs', allowsFraction: false },
-            currency: { code: 'USD', minorUnit: 2 },
-            priceTiers: [
-              { minQty: '1.000', unitPrice: '146.0000', currencyCode: 'USD' },
-              { minQty: '5.000', unitPrice: '137.0000', currencyCode: 'USD' },
-            ],
-          },
-        ]),
+        findMany: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([sampleVariantRow]),
       },
     } as unknown as PrismaService;
 
@@ -69,6 +69,7 @@ describe('PricingService', () => {
     expect(result.items[0]).toMatchObject({
       listing_variant_id: '101',
       purchasable: true,
+      pricing_source: 'tier',
       unit_price: '137.00',
       line_subtotal: '685.00',
     });
@@ -80,25 +81,56 @@ describe('PricingService', () => {
     expect(result.items[1].validation_errors[0]?.code).toBe('VARIANT_NOT_FOUND');
   });
 
-  it('rejects creating exchange rate when currency is inactive or missing', async () => {
+  it('prefers higher-priority active company PriceList contract pricing over generic tiers', async () => {
     const prisma = {
-      currency: {
-        findMany: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([{ code: 'USD' }]),
+      company: {
+        findUnique: jest
+          .fn<() => Promise<unknown>>()
+          .mockResolvedValue({ id: 55n, verificationStatus: 'verified' }),
+      },
+      priceListItem: {
+        findMany: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([
+          {
+            listingVariantId: 101n,
+            currencyCode: 'USD',
+            minQty: '1.000',
+            unitPrice: '130.0000',
+            priceListBySeller: { id: 1n, priority: 5 },
+          },
+          {
+            listingVariantId: 101n,
+            currencyCode: 'USD',
+            minQty: '1.000',
+            unitPrice: '120.0000',
+            priceListBySeller: { id: 2n, priority: 20 },
+          },
+          {
+            listingVariantId: 101n,
+            currencyCode: 'USD',
+            minQty: '10.000',
+            unitPrice: '110.0000',
+            priceListBySeller: { id: 2n, priority: 20 },
+          },
+        ]),
+      },
+      listingVariant: {
+        findMany: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([sampleVariantRow]),
       },
     } as unknown as PrismaService;
 
     const service = new PricingService(prisma);
-    try {
-      await service.createExchangeRate('1', {
-        base_currency_code: 'USD',
-        quote_currency_code: 'EUR',
-        rate: '0.920000',
-      });
-      fail('Expected BAD_REQUEST');
-    } catch (error) {
-      expect(error).toBeInstanceOf(AppException);
-      expect((error as AppException).getStatus()).toBe(HttpStatus.BAD_REQUEST);
-      expect((error as AppException).code).toBe(ErrorCode.BAD_REQUEST);
-    }
+    const result = await service.resolvePrices(
+      { items: [{ listing_variant_id: '101', quantity: '10' }] },
+      verifiedBuyer,
+    );
+
+    expect(result.items[0]).toMatchObject({
+      purchasable: true,
+      channel_applied: 'b2b',
+      pricing_source: 'price_list',
+      unit_price: '110.00',
+      line_subtotal: '1100.00',
+      applied_tier: { min_qty: '10', max_qty: null, unit_price: '110.00' },
+    });
   });
 });

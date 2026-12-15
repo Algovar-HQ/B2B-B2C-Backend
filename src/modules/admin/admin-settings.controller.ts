@@ -18,7 +18,7 @@ import {
 import { PlatformStaffGuard } from './guards/platform-staff.guard';
 
 @ApiTags('Admin Platform Settings')
-@ApiBearerAuth()
+@ApiBearerAuth('JWT-auth')
 @UseGuards(PlatformStaffGuard)
 @Controller('admin/settings')
 export class AdminSettingsController {

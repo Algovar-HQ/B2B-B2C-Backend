@@ -43,8 +43,8 @@ import {
 import { SellerMemberGuard } from './guards/seller-member.guard';
 import { SellerListingsService } from './seller-listings.service';
 
-@ApiTags('sellers')
-@ApiBearerAuth()
+@ApiTags('Sellers')
+@ApiBearerAuth('JWT-auth')
 @Controller('sellers/:id/listings')
 @UseGuards(SellerMemberGuard)
 export class SellerListingsController {

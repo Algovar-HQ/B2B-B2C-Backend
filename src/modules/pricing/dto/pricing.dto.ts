@@ -172,47 +172,6 @@ export class ResolvePricesResponseDto {
   items!: ResolvedVariantPriceDto[];
 }
 
-export const createExchangeRateSchema = z
-  .object({
-    base_currency_code: z.string().trim().toUpperCase().length(3),
-    quote_currency_code: z.string().trim().toUpperCase().length(3),
-    rate: z
-      .union([
-        z.number().positive(),
-        z
-          .string()
-          .trim()
-          .regex(/^\d+(?:\.\d{1,10})?$/),
-      ])
-      .transform((val) => (typeof val === 'number' ? val.toFixed(6) : val))
-      .refine((val) => Number(val) > 0, 'Exchange rate must be positive'),
-    effective_at: z.iso.datetime().optional(),
-    source: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(80).optional()),
-  })
-  .refine((data) => data.base_currency_code !== data.quote_currency_code, {
-    message: 'base_currency_code and quote_currency_code must differ',
-    path: ['quote_currency_code'],
-  });
-
-export type CreateExchangeRateInput = z.infer<typeof createExchangeRateSchema>;
-
-export class CreateExchangeRateDto {
-  @ApiProperty({ example: 'USD' })
-  base_currency_code!: string;
-
-  @ApiProperty({ example: 'BDT' })
-  quote_currency_code!: string;
-
-  @ApiProperty({ example: '120.500000' })
-  rate!: string;
-
-  @ApiPropertyOptional({ example: '2026-12-14T00:00:00.000Z' })
-  effective_at?: string;
-
-  @ApiPropertyOptional({ example: 'manual_admin' })
-  source?: string;
-}
-
 export const listExchangeRatesQuerySchema = z.object({
   base_currency_code: z.preprocess(
     emptyToUndefined,

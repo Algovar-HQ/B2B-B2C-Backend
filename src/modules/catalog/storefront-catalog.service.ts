@@ -54,7 +54,7 @@ const storefrontProductInclude = {
           isActive: true,
           listing: {
             status: { in: ['approved', 'active'] },
-            visibility: { not: 'hidden' },
+            visibility: { notIn: ['hidden', 'private'] },
             seller: { verificationStatus: 'approved' },
           },
         },
@@ -105,7 +105,7 @@ export class StorefrontCatalogService {
 
     const activeListingFilter: Prisma.ListingWhereInput = {
       status: { in: ['approved', 'active'] },
-      visibility: { not: 'hidden' },
+      visibility: { notIn: ['hidden', 'private'] },
       seller: {
         verificationStatus: 'approved',
         ...(query.country ? { countryCode: query.country } : {}),
@@ -409,19 +409,27 @@ export class StorefrontCatalogService {
       });
     }
 
-    const storageKey = `catalog/products/${rawProductId}/${fileName}`;
     const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
     const mimeType = MIME_BY_EXT[ext] ?? 'application/octet-stream';
 
     try {
-      const stream = await this.storage.getObjectStream(storageKey);
+      const stream = await this.storage.getObjectStream(
+        `catalog/products/${rawProductId}/${fileName}`,
+      );
       return { stream, mimeType };
     } catch {
-      throw new AppException({
-        statusCode: HttpStatus.NOT_FOUND,
-        code: ErrorCode.NOT_FOUND,
-        message: 'Media file not found',
-      });
+      try {
+        const stream = await this.storage.getObjectStream(
+          `catalog/product/${rawProductId}/${fileName}`,
+        );
+        return { stream, mimeType };
+      } catch {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: ErrorCode.NOT_FOUND,
+          message: 'Media file not found',
+        });
+      }
     }
   }
 

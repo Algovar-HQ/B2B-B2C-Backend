@@ -50,10 +50,52 @@ function createCatalogPricingMock() {
   const users: MockUser[] = [];
   const sessions: Array<Record<string, unknown>> = [];
   const companies: Array<{ id: bigint; createdByUserId: bigint; verificationStatus: string }> = [];
-  const categories: Array<Record<string, unknown>> = [];
-  const attributes: Array<Record<string, unknown>> = [];
-  const attributeOptions: Array<Record<string, unknown>> = [];
-  const categoryAttributes: Array<Record<string, unknown>> = [];
+  const categories: Array<Record<string, unknown>> = [
+    {
+      id: 1n,
+      parentId: null,
+      name: 'Safety & PPE',
+      slug: 'safety-ppe',
+      sortOrder: 0,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    {
+      id: 2n,
+      parentId: 1n,
+      name: 'Helmets',
+      slug: 'helmets',
+      sortOrder: 0,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  ];
+  const attributes: Array<Record<string, unknown>> = [
+    {
+      id: 1n,
+      code: 'color',
+      name: 'Color',
+      inputType: 'select',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  ];
+  const attributeOptions: Array<Record<string, unknown>> = [
+    { id: 1n, attributeId: 1n, value: 'Yellow', sortOrder: 0, createdAt: new Date() },
+    { id: 2n, attributeId: 1n, value: 'White', sortOrder: 1, createdAt: new Date() },
+  ];
+  const categoryAttributes: Array<Record<string, unknown>> = [
+    {
+      categoryId: 2n,
+      attributeId: 1n,
+      isRequired: true,
+      isVariantAxis: true,
+      isFilterable: true,
+      sortOrder: 0,
+    },
+  ];
   const currencies = [
     { code: 'USD', name: 'US Dollar', symbol: '$', minorUnit: 2, isBase: false, isActive: true },
     {
@@ -67,7 +109,17 @@ function createCatalogPricingMock() {
   ];
   const units = [{ code: 'pcs', name: 'Piece', allowsFraction: false }];
   const taxCategories = [{ id: 1n, code: 'standard', name: 'Standard Rate' }];
-  const exchangeRates: Array<Record<string, unknown>> = [];
+  const exchangeRates: Array<Record<string, unknown>> = [
+    {
+      id: 1n,
+      baseCurrencyCode: 'USD',
+      quoteCurrencyCode: 'BDT',
+      rate: '120.500000',
+      effectiveAt: new Date('2026-12-01T00:00:00.000Z'),
+      source: 'test_seed',
+      createdAt: new Date(),
+    },
+  ];
   const listingVariants: Array<Record<string, unknown>> = [
     {
       id: 101n,
@@ -94,7 +146,58 @@ function createCatalogPricingMock() {
         { minQty: '20.000', unitPrice: '128.0000', currencyCode: 'USD' },
       ],
     },
+    {
+      id: 102n,
+      isActive: true,
+      taxInclusive: false,
+      retailPrice: '90.0000',
+      compareAtPrice: null,
+      wholesalePrice: '75.0000',
+      minOrderQty: '1.000',
+      maxOrderQty: null,
+      orderIncrement: '1.000',
+      listing: {
+        status: 'approved',
+        visibility: 'private',
+        sellsB2c: true,
+        sellsB2b: true,
+        seller: { verificationStatus: 'approved' },
+      },
+      unit: { code: 'pcs', allowsFraction: false },
+      currency: { code: 'USD', minorUnit: 2 },
+      priceTiers: [],
+    },
   ];
+  const priceListItems: Array<Record<string, unknown>> = [
+    {
+      listingVariantId: 103n,
+      currencyCode: 'USD',
+      minQty: '1.000',
+      unitPrice: '115.0000',
+      priceListBySeller: { id: 1n, priority: 10, companies: [{ companyId: 1n }] },
+    },
+  ];
+  listingVariants.push({
+    id: 103n,
+    isActive: true,
+    taxInclusive: false,
+    retailPrice: '150.0000',
+    compareAtPrice: null,
+    wholesalePrice: '140.0000',
+    minOrderQty: '1.000',
+    maxOrderQty: null,
+    orderIncrement: '1.000',
+    listing: {
+      status: 'approved',
+      visibility: 'public',
+      sellsB2c: true,
+      sellsB2b: true,
+      seller: { verificationStatus: 'approved' },
+    },
+    unit: { code: 'pcs', allowsFraction: false },
+    currency: { code: 'USD', minorUnit: 2 },
+    priceTiers: [{ minQty: '1.000', unitPrice: '140.0000', currencyCode: 'USD' }],
+  });
 
   const buildUserWithAccess = (u: MockUser) => ({
     ...u,
@@ -367,6 +470,15 @@ function createCatalogPricingMock() {
         Promise.resolve(listingVariants.filter((lv) => where.id.in.includes(lv.id as bigint))),
       ),
     },
+    priceListItem: {
+      findMany: jest.fn(({ where }: { where: { listingVariantId: { in: bigint[] } } }) =>
+        Promise.resolve(
+          priceListItems.filter((item) =>
+            where.listingVariantId.in.includes(item.listingVariantId as bigint),
+          ),
+        ),
+      ),
+    },
     auditLog: {
       create: jest.fn(() => Promise.resolve({ id: 1n })),
     },
@@ -542,52 +654,13 @@ describe('Catalog Taxonomy & Pricing Engine (e2e)', () => {
     }
   });
 
-  it('manages categories/attributes/FX rates as admin and resolves guest vs verified B2B tier prices', async () => {
+  it('serves public taxonomy/FX reads and resolves guest, private, tier, and contract PriceList pricing', async () => {
     // Public reference endpoints work without auth
     const unitsRes = await request(app!.getHttpServer()).get('/api/v1/units').expect(200);
     expect(unitsRes.body[0].code).toBe('pcs');
 
     const taxRes = await request(app!.getHttpServer()).get('/api/v1/tax-categories').expect(200);
     expect(taxRes.body[0].code).toBe('standard');
-
-    // Non-admin cannot create categories
-    await request(app!.getHttpServer())
-      .post('/api/v1/categories')
-      .send({ name: 'Safety Gear' })
-      .expect(401);
-
-    const adminLogin = await request(app!.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: 'admin@example.com', password: 'Password123!' })
-      .expect(200);
-    const adminToken = adminLogin.body.tokens.access_token as string;
-
-    // Create parent + child category + attribute + assign attribute
-    const parentCat = await request(app!.getHttpServer())
-      .post('/api/v1/categories')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ name: 'Safety & PPE' })
-      .expect(201);
-
-    const childCat = await request(app!.getHttpServer())
-      .post('/api/v1/categories')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ name: 'Helmets', parent_id: parentCat.body.id })
-      .expect(201);
-
-    const attrRes = await request(app!.getHttpServer())
-      .post('/api/v1/attributes')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ code: 'color', name: 'Color', input_type: 'select', options: ['Yellow', 'White'] })
-      .expect(201);
-
-    await request(app!.getHttpServer())
-      .put(`/api/v1/categories/${childCat.body.id}/attributes`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        attributes: [{ attribute_id: attrRes.body.id, is_required: true, is_variant_axis: true }],
-      })
-      .expect(200);
 
     const treeRes = await request(app!.getHttpServer()).get('/api/v1/categories').expect(200);
     expect(treeRes.body).toHaveLength(1);
@@ -599,23 +672,19 @@ describe('Catalog Taxonomy & Pricing Engine (e2e)', () => {
     expect(detailRes.body.attributes[0].code).toBe('color');
     expect(detailRes.body.attributes[0].options).toHaveLength(2);
 
-    // Admin sets USD -> BDT FX rate
-    await request(app!.getHttpServer())
-      .post('/api/v1/pricing/exchange-rates')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        base_currency_code: 'USD',
-        quote_currency_code: 'BDT',
-        rate: '120.500000',
-        source: 'test_seed',
-      })
-      .expect(201);
+    const fxRes = await request(app!.getHttpServer())
+      .get('/api/v1/pricing/exchange-rates')
+      .expect(200);
+    expect(fxRes.body).toHaveLength(1);
 
-    // 1. Guest resolves B2C price (no B2B tiers exposed)
+    // 1. Guest resolves B2C price (no B2B tiers exposed) and private listing is hidden
     const guestResolve = await request(app!.getHttpServer())
       .post('/api/v1/pricing/resolve')
       .send({
-        items: [{ listing_variant_id: '101', quantity: '5' }],
+        items: [
+          { listing_variant_id: '101', quantity: '5' },
+          { listing_variant_id: '102', quantity: '1' },
+        ],
         target_currency_code: 'BDT',
       })
       .expect(200);
@@ -635,6 +704,11 @@ describe('Catalog Taxonomy & Pricing Engine (e2e)', () => {
       line_subtotal: '96400.00',
       is_estimate: true,
     });
+    expect(guestResolve.body.items[1]).toMatchObject({
+      purchasable: false,
+      price_visible: false,
+      pricing_source: 'unavailable',
+    });
 
     // 2. Unverified B2B buyer still sees B2C pricing only
     const pendingLogin = await request(app!.getHttpServer())
@@ -652,7 +726,7 @@ describe('Catalog Taxonomy & Pricing Engine (e2e)', () => {
     expect(pendingResolve.body.items[0].channel_applied).toBe('b2c');
     expect(pendingResolve.body.items[0].b2b_pricing_visible).toBe(false);
 
-    // 3. Verified B2B buyer receives tiered B2B pricing with 1-4 / 5-19 / >=20 ranges
+    // 3. Verified B2B buyer receives tiered B2B pricing + company contract PriceList pricing
     const verifiedLogin = await request(app!.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: 'verified.buyer@apex.com', password: 'Password123!' })
@@ -662,7 +736,10 @@ describe('Catalog Taxonomy & Pricing Engine (e2e)', () => {
       .post('/api/v1/pricing/resolve')
       .set('Authorization', `Bearer ${verifiedLogin.body.tokens.access_token}`)
       .send({
-        items: [{ listing_variant_id: '101', quantity: '5' }],
+        items: [
+          { listing_variant_id: '101', quantity: '5' },
+          { listing_variant_id: '103', quantity: '2' },
+        ],
         target_currency_code: 'BDT',
       })
       .expect(200);
@@ -676,6 +753,12 @@ describe('Catalog Taxonomy & Pricing Engine (e2e)', () => {
       line_subtotal: '685.00',
       applied_tier: { min_qty: '5', max_qty: '19', unit_price: '137.00' },
       next_tier: { min_qty: '20', max_qty: null, unit_price: '128.00' },
+    });
+    expect(verifiedResolve.body.items[1]).toMatchObject({
+      channel_applied: 'b2b',
+      pricing_source: 'price_list',
+      unit_price: '115.00',
+      line_subtotal: '230.00',
     });
     expect(verifiedResolve.body.items[0].price_tiers).toEqual([
       {

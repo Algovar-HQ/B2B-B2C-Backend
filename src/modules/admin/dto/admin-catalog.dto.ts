@@ -595,6 +595,15 @@ export class AdminReviewDto {
   updated_at!: string;
 }
 
+export class AdminProductMediaUploadDto {
+  @ApiProperty({ type: 'string', format: 'binary' })
+  file!: unknown;
+  @ApiPropertyOptional({ nullable: true })
+  variant_id?: string;
+  @ApiPropertyOptional({ nullable: true })
+  alt_text?: string;
+}
+
 export class AdminReviewsPageDto {
   @ApiProperty({ type: [AdminReviewDto] })
   items!: AdminReviewDto[];

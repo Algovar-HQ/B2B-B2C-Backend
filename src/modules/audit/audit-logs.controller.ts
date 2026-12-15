@@ -13,7 +13,7 @@ import {
 } from './dto/audit-log.dto';
 
 @ApiTags('Admin Audit Logs')
-@ApiBearerAuth()
+@ApiBearerAuth('JWT-auth')
 @UseGuards(PlatformStaffGuard)
 @Controller('admin/audit-logs')
 export class AuditLogsController {

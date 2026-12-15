@@ -1,12 +1,8 @@
-import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
-import { type ExchangeRate, Prisma } from '@prisma/client';
-import { AppException } from '../../common/errors/app.exception';
-import { ErrorCode } from '../../common/errors/error-codes';
+import { Injectable } from '@nestjs/common';
+import { type ExchangeRate } from '@prisma/client';
 import { type AuthenticatedUser } from '../../common/types/auth-user.type';
 import { PrismaService } from '../../database/prisma.service';
-import { AuditLogService } from '../audit/audit-log.service';
 import {
-  type CreateExchangeRateInput,
   type ExchangeRateDto,
   type ListExchangeRatesQuery,
   type ResolvePricesInput,
@@ -14,6 +10,7 @@ import {
 } from './dto/pricing.dto';
 import {
   type ExchangeRateSnapshot,
+  type RawPriceTierInput,
   resolveVariantPrice,
   type VariantPricingInput,
   type ViewerPricingContext,
@@ -21,18 +18,16 @@ import {
 
 @Injectable()
 export class PricingService {
-  private readonly logger = new Logger(PricingService.name);
-
-  constructor(
-    private readonly prisma: PrismaService,
-    @Optional() private readonly auditLog?: AuditLogService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async resolvePrices(
     input: ResolvePricesInput,
     actor?: AuthenticatedUser,
   ): Promise<ResolvePricesResponseDto> {
-    const { viewerTier, viewerContext } = await this.resolveViewerContext(actor, input.channel);
+    const { viewerTier, viewerContext, companyId } = await this.resolveViewerContext(
+      actor,
+      input.channel,
+    );
 
     const uniqueIds = Array.from(
       new Set(input.items.map((item) => BigInt(item.listing_variant_id))),
@@ -76,6 +71,15 @@ export class PricingService {
       },
     });
 
+    const contractTiersByVariant =
+      viewerContext.isVerifiedB2bBuyer && companyId !== null
+        ? await this.loadContractPriceListTiers(
+            uniqueIds,
+            companyId,
+            new Map(variantRows.map((row) => [row.id.toString(), row.currency.code])),
+          )
+        : new Map<string, RawPriceTierInput[]>();
+
     const variantMap = new Map<string, VariantPricingInput>();
     const baseCurrencyCodes = new Set<string>();
 
@@ -109,6 +113,7 @@ export class PricingService {
           unitPrice: t.unitPrice.toString(),
           currencyCode: t.currencyCode,
         })),
+        priceListTiers: contractTiersByVariant.get(idStr),
       });
     }
 
@@ -177,77 +182,13 @@ export class PricingService {
     return rows.map((row) => this.toExchangeRateDto(row));
   }
 
-  async createExchangeRate(
-    rawAdminId: string,
-    input: CreateExchangeRateInput,
-  ): Promise<ExchangeRateDto> {
-    const adminId = BigInt(rawAdminId);
-    const currencies = await this.prisma.currency.findMany({
-      where: {
-        code: { in: [input.base_currency_code, input.quote_currency_code] },
-        isActive: true,
-      },
-      select: { code: true },
-    });
-
-    const foundCodes = new Set(currencies.map((c) => c.code));
-    if (!foundCodes.has(input.base_currency_code) || !foundCodes.has(input.quote_currency_code)) {
-      throw new AppException({
-        statusCode: HttpStatus.BAD_REQUEST,
-        code: ErrorCode.BAD_REQUEST,
-        message: 'Both base_currency_code and quote_currency_code must be active currencies',
-      });
-    }
-
-    const effectiveAt = input.effective_at ? new Date(input.effective_at) : new Date();
-
-    let created: ExchangeRate;
-    try {
-      created = await this.prisma.exchangeRate.create({
-        data: {
-          baseCurrencyCode: input.base_currency_code,
-          quoteCurrencyCode: input.quote_currency_code,
-          rate: new Prisma.Decimal(input.rate),
-          effectiveAt,
-          source: input.source ?? null,
-        },
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          code: ErrorCode.CONFLICT,
-          message: 'An exchange rate for this currency pair and effective_at already exists',
-        });
-      }
-      throw error;
-    }
-
-    await this.auditLog?.record({
-      actorUserId: adminId,
-      action: 'EXCHANGE_RATE_CREATED',
-      entityType: 'exchange_rate',
-      entityId: created.id.toString(),
-      newValues: {
-        base_currency_code: created.baseCurrencyCode,
-        quote_currency_code: created.quoteCurrencyCode,
-        rate: created.rate.toString(),
-        effective_at: created.effectiveAt.toISOString(),
-      },
-    });
-
-    this.logger.log(
-      `Created FX rate ${created.baseCurrencyCode}->${created.quoteCurrencyCode} = ${created.rate.toString()}`,
-    );
-    return this.toExchangeRateDto(created);
-  }
-
   private async resolveViewerContext(
     actor: AuthenticatedUser | undefined,
     preferredChannel?: 'b2c' | 'b2b',
   ): Promise<{
     viewerTier: ResolvePricesResponseDto['viewer_tier'];
     viewerContext: ViewerPricingContext;
+    companyId: bigint | null;
   }> {
     if (!actor) {
       return {
@@ -257,6 +198,7 @@ export class PricingService {
           isVerifiedB2bBuyer: false,
           preferredChannel,
         },
+        companyId: null,
       };
     }
 
@@ -269,12 +211,13 @@ export class PricingService {
           isVerifiedB2bBuyer: false,
           preferredChannel,
         },
+        companyId: null,
       };
     }
 
     const company = await this.prisma.company.findUnique({
       where: { createdByUserId: BigInt(actor.id) },
-      select: { verificationStatus: true },
+      select: { id: true, verificationStatus: true },
     });
 
     const isVerified = company?.verificationStatus === 'verified';
@@ -285,7 +228,91 @@ export class PricingService {
         isVerifiedB2bBuyer: isVerified,
         preferredChannel,
       },
+      companyId: isVerified && company?.id ? company.id : null,
     };
+  }
+
+  private async loadContractPriceListTiers(
+    variantIds: bigint[],
+    companyId: bigint,
+    variantCurrencyById: Map<string, string>,
+  ): Promise<Map<string, RawPriceTierInput[]>> {
+    const result = new Map<string, RawPriceTierInput[]>();
+    if (variantIds.length === 0 || !this.prisma.priceListItem?.findMany) {
+      return result;
+    }
+
+    const now = new Date();
+    const rows = await this.prisma.priceListItem.findMany({
+      where: {
+        listingVariantId: { in: variantIds },
+        priceListBySeller: {
+          isActive: true,
+          companies: { some: { companyId } },
+          AND: [
+            { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+            { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+          ],
+        },
+      },
+      orderBy: [{ minQty: 'asc' }],
+      include: {
+        priceListBySeller: {
+          select: {
+            id: true,
+            priority: true,
+          },
+        },
+      },
+    });
+
+    const winningListByVariant = new Map<
+      string,
+      { priceListId: bigint; priority: number; tiers: RawPriceTierInput[] }
+    >();
+
+    for (const row of rows) {
+      const lvId = row.listingVariantId.toString();
+      const variantCurrency = variantCurrencyById.get(lvId);
+      if (variantCurrency && row.currencyCode !== variantCurrency) {
+        continue;
+      }
+
+      const priority = row.priceListBySeller.priority;
+      const listId = row.priceListBySeller.id;
+      const current = winningListByVariant.get(lvId);
+
+      const tier: RawPriceTierInput = {
+        minQty: row.minQty.toString(),
+        unitPrice: row.unitPrice.toString(),
+        currencyCode: row.currencyCode,
+      };
+
+      if (!current) {
+        winningListByVariant.set(lvId, {
+          priceListId: listId,
+          priority,
+          tiers: [tier],
+        });
+      } else if (current.priceListId === listId) {
+        current.tiers.push(tier);
+      } else if (
+        priority > current.priority ||
+        (priority === current.priority && listId > current.priceListId)
+      ) {
+        winningListByVariant.set(lvId, {
+          priceListId: listId,
+          priority,
+          tiers: [tier],
+        });
+      }
+    }
+
+    for (const [lvId, entry] of winningListByVariant.entries()) {
+      result.set(lvId, entry.tiers);
+    }
+
+    return result;
   }
 
   private async loadExchangeRates(

@@ -64,7 +64,7 @@ import {
 import { PlatformStaffGuard } from './guards/platform-staff.guard';
 
 @ApiTags('Admin Shipping & Carriers')
-@ApiBearerAuth()
+@ApiBearerAuth('JWT-auth')
 @UseGuards(PlatformStaffGuard)
 @Controller('admin')
 export class AdminShippingController {

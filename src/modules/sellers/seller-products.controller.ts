@@ -54,8 +54,8 @@ import {
 import { SellerMemberGuard } from './guards/seller-member.guard';
 import { SellerProductsService } from './seller-products.service';
 
-@ApiTags('sellers')
-@ApiBearerAuth()
+@ApiTags('Sellers')
+@ApiBearerAuth('JWT-auth')
 @Controller('sellers/:id/products')
 @UseGuards(SellerMemberGuard)
 export class SellerProductsController {
@@ -220,7 +220,7 @@ export class SellerProductsController {
   }
 }
 
-@ApiTags('catalog')
+@ApiTags('Catalog Media')
 @Controller('catalog/products/images')
 export class SellerProductMediaStreamController {
   constructor(private readonly sellerProductsService: SellerProductsService) {}

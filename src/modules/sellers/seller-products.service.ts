@@ -591,7 +591,7 @@ export class SellerProductsService {
 
     const validated = await prepareUploadedImage(file, GLOBAL_IMAGE_MAX_FILE_BYTES);
     const fileName = `${randomUUID()}.webp`;
-    const storageKey = `catalog/product/${productId.toString()}/${fileName}`;
+    const storageKey = `catalog/products/${productId.toString()}/${fileName}`;
     await this.storage.putObject(storageKey, validated.buffer);
 
     const url = `/${this.config.apiPrefix}/catalog/products/images/${productId.toString()}/${fileName}`;
@@ -872,9 +872,14 @@ export class SellerProductsService {
     if (existing.url.startsWith(localPrefix)) {
       const fileName = existing.url.slice(localPrefix.length);
       if (PRODUCT_IMAGE_KEY_REGEX.test(fileName)) {
-        await this.storage
-          .deleteObject(`catalog/product/${productId.toString()}/${fileName}`)
-          .catch(() => undefined);
+        await Promise.all([
+          this.storage
+            .deleteObject(`catalog/products/${productId.toString()}/${fileName}`)
+            .catch(() => undefined),
+          this.storage
+            .deleteObject(`catalog/product/${productId.toString()}/${fileName}`)
+            .catch(() => undefined),
+        ]);
       }
     }
 
@@ -931,13 +936,18 @@ export class SellerProductsService {
 
     const localPrefix = `/${this.config.apiPrefix}/catalog/products/images/${productId.toString()}/`;
     await Promise.all(
-      existing.media.map((m) => {
-        if (!m.url.startsWith(localPrefix)) return Promise.resolve();
+      existing.media.flatMap((m) => {
+        if (!m.url.startsWith(localPrefix)) return [];
         const fileName = m.url.slice(localPrefix.length);
-        if (!PRODUCT_IMAGE_KEY_REGEX.test(fileName)) return Promise.resolve();
-        return this.storage
-          .deleteObject(`catalog/product/${productId.toString()}/${fileName}`)
-          .catch(() => undefined);
+        if (!PRODUCT_IMAGE_KEY_REGEX.test(fileName)) return [];
+        return [
+          this.storage
+            .deleteObject(`catalog/products/${productId.toString()}/${fileName}`)
+            .catch(() => undefined),
+          this.storage
+            .deleteObject(`catalog/product/${productId.toString()}/${fileName}`)
+            .catch(() => undefined),
+        ];
       }),
     );
 
@@ -963,9 +973,17 @@ export class SellerProductsService {
         message: 'Image not found',
       });
     }
-    const storageKey = `catalog/product/${rawProductId}/${fileName}`;
-    const stream = await this.storage.getObjectStream(storageKey);
-    return { stream, mimeType: 'image/webp' };
+    try {
+      const stream = await this.storage.getObjectStream(
+        `catalog/products/${rawProductId}/${fileName}`,
+      );
+      return { stream, mimeType: 'image/webp' };
+    } catch {
+      const stream = await this.storage.getObjectStream(
+        `catalog/product/${rawProductId}/${fileName}`,
+      );
+      return { stream, mimeType: 'image/webp' };
+    }
   }
 
   private async assertSellerExists(sellerId: bigint): Promise<void> {
