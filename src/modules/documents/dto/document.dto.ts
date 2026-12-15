@@ -52,18 +52,21 @@ export const uploadDocumentSchema = z
     seller_id: optionalIdSchema,
     company_id: optionalIdSchema,
     user_id: optionalIdSchema,
+    product_id: optionalIdSchema,
     reference_number: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(120).optional()),
     issued_on: optionalDateSchema,
     expires_on: optionalDateSchema,
     replaces_document_id: optionalIdSchema,
   })
   .superRefine((data, ctx) => {
-    const ownerTargets = [data.seller_id, data.company_id, data.user_id].filter(Boolean);
+    const ownerTargets = [data.seller_id, data.company_id, data.user_id, data.product_id].filter(
+      Boolean,
+    );
     if (ownerTargets.length > 1) {
       ctx.addIssue({
         code: 'custom',
         path: ['seller_id'],
-        message: 'Specify at most one owner target (seller_id, company_id, or user_id)',
+        message: 'Specify at most one owner target (seller_id, company_id, user_id, or product_id)',
       });
     }
 
@@ -91,6 +94,9 @@ export class UploadDocumentDto {
   @ApiPropertyOptional({ example: '1' })
   user_id?: string;
 
+  @ApiPropertyOptional({ example: '42' })
+  product_id?: string;
+
   @ApiPropertyOptional({ example: 'TRAD/DSCC/009182/2026' })
   reference_number?: string;
 
@@ -112,18 +118,21 @@ export const listDocumentsQuerySchema = z
     seller_id: optionalIdSchema,
     company_id: optionalIdSchema,
     user_id: optionalIdSchema,
+    product_id: optionalIdSchema,
     document_type_code: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(80).optional()),
     status: z.preprocess(emptyToUndefined, z.enum(['pending', 'approved', 'rejected']).optional()),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
   })
   .superRefine((data, ctx) => {
-    const ownerTargets = [data.seller_id, data.company_id, data.user_id].filter(Boolean);
+    const ownerTargets = [data.seller_id, data.company_id, data.user_id, data.product_id].filter(
+      Boolean,
+    );
     if (ownerTargets.length > 1) {
       ctx.addIssue({
         code: 'custom',
         path: ['seller_id'],
-        message: 'Specify at most one owner filter (seller_id, company_id, or user_id)',
+        message: 'Specify at most one owner filter (seller_id, company_id, user_id, or product_id)',
       });
     }
   });
@@ -193,6 +202,9 @@ export class DocumentDto {
 
   @ApiPropertyOptional({ example: null, nullable: true })
   user_id!: string | null;
+
+  @ApiPropertyOptional({ example: null, nullable: true })
+  product_id!: string | null;
 
   @ApiProperty({ example: 'pending', enum: ['pending', 'approved', 'rejected'] })
   status!: string;

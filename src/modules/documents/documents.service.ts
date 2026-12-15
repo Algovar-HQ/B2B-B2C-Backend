@@ -19,7 +19,7 @@ import {
   type UploadedDocumentFile,
 } from './dto/document.dto';
 import { StorageService } from './storage/storage.interface';
-import { inspectUploadedDocument, type ValidatedDocumentFile } from './utils/file-validation.util';
+import { prepareUploadedDocument, type ValidatedDocumentFile } from './utils/file-validation.util';
 
 const PLATFORM_ADMIN_ROLES = new Set(['super_admin', 'platform_admin']);
 const SELLER_DOCUMENT_ROLES = new Set(['seller_owner', 'seller_manager']);
@@ -162,7 +162,7 @@ export class DocumentsService {
       );
     }
 
-    const validatedFile = inspectUploadedDocument(file, this.config.documentMaxFileBytes);
+    const validatedFile = await prepareUploadedDocument(file, this.config.documentMaxFileBytes);
     const storageKey = `documents/${docType.appliesTo}/${target.ownerScopeId}/${randomUUID()}${validatedFile.extension}`;
 
     await this.storage.putObject(storageKey, validatedFile.buffer);
@@ -175,6 +175,7 @@ export class DocumentsService {
           userId: target.userId,
           sellerId: target.sellerId,
           companyId: target.companyId,
+          productId: target.productId,
           status: 'pending',
           referenceNumber: input.reference_number ?? null,
           fileName: validatedFile.fileName,
@@ -205,6 +206,7 @@ export class DocumentsService {
         seller_id: target.sellerId?.toString() ?? null,
         company_id: target.companyId?.toString() ?? null,
         user_id: target.userId?.toString() ?? null,
+        product_id: target.productId?.toString() ?? null,
       },
     });
 
@@ -236,11 +238,16 @@ export class DocumentsService {
       const userId = this.parseId(query.user_id, 'user ID');
       this.assertCanAccessUserDoc(userId, actor);
       where.userId = userId;
+    } else if (query.product_id) {
+      const productId = this.parseId(query.product_id, 'product ID');
+      await this.assertCanAccessProduct(productId, actor);
+      where.productId = productId;
     } else if (!isAdmin) {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         code: ErrorCode.BAD_REQUEST,
-        message: 'Provide seller_id, company_id, or user_id filter when listing documents',
+        message:
+          'Provide seller_id, company_id, user_id, or product_id filter when listing documents',
       });
     }
 
@@ -342,18 +349,31 @@ export class DocumentsService {
     userId: bigint | null;
     sellerId: bigint | null;
     companyId: bigint | null;
+    productId: bigint | null;
     ownerScopeId: string;
   }> {
     if (docType.appliesTo === 'product') {
-      throw new AppException({
-        statusCode: HttpStatus.BAD_REQUEST,
-        code: ErrorCode.BAD_REQUEST,
-        message: 'Product document uploads are not supported yet',
-      });
+      if (!input.product_id || input.seller_id || input.company_id || input.user_id) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.BAD_REQUEST,
+          message: `Document type "${docType.code}" applies to a product and requires product_id`,
+        });
+      }
+      const productId = this.parseId(input.product_id, 'product ID');
+      const productCountry = await this.assertCanAccessProduct(productId, actor);
+      this.assertDocumentCountryCompatible(docType, productCountry);
+      return {
+        userId: null,
+        sellerId: null,
+        companyId: null,
+        productId,
+        ownerScopeId: productId.toString(),
+      };
     }
 
     if (docType.appliesTo === 'seller') {
-      if (!input.seller_id || input.company_id || input.user_id) {
+      if (!input.seller_id || input.company_id || input.user_id || input.product_id) {
         throw new AppException({
           statusCode: HttpStatus.BAD_REQUEST,
           code: ErrorCode.BAD_REQUEST,
@@ -363,11 +383,17 @@ export class DocumentsService {
       const sellerId = this.parseId(input.seller_id, 'seller ID');
       const sellerCountry = await this.assertCanAccessSeller(sellerId, actor);
       this.assertDocumentCountryCompatible(docType, sellerCountry);
-      return { userId: null, sellerId, companyId: null, ownerScopeId: sellerId.toString() };
+      return {
+        userId: null,
+        sellerId,
+        companyId: null,
+        productId: null,
+        ownerScopeId: sellerId.toString(),
+      };
     }
 
     if (docType.appliesTo === 'company') {
-      if (!input.company_id || input.seller_id || input.user_id) {
+      if (!input.company_id || input.seller_id || input.user_id || input.product_id) {
         throw new AppException({
           statusCode: HttpStatus.BAD_REQUEST,
           code: ErrorCode.BAD_REQUEST,
@@ -377,21 +403,33 @@ export class DocumentsService {
       const companyId = this.parseId(input.company_id, 'company ID');
       const companyCountry = await this.assertCanAccessCompany(companyId, actor);
       this.assertDocumentCountryCompatible(docType, companyCountry);
-      return { userId: null, sellerId: null, companyId, ownerScopeId: companyId.toString() };
+      return {
+        userId: null,
+        sellerId: null,
+        companyId,
+        productId: null,
+        ownerScopeId: companyId.toString(),
+      };
     }
 
     // appliesTo === 'user'
-    if (input.seller_id || input.company_id) {
+    if (input.seller_id || input.company_id || input.product_id) {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         code: ErrorCode.BAD_REQUEST,
-        message: `Document type "${docType.code}" applies to a user, not a seller or company`,
+        message: `Document type "${docType.code}" applies to a user, not a seller, company, or product`,
       });
     }
     const userId = this.parseId(input.user_id ?? actor.id, 'user ID');
     this.assertCanAccessUserDoc(userId, actor);
     this.assertDocumentCountryCompatible(docType, actorCountryCode);
-    return { userId, sellerId: null, companyId: null, ownerScopeId: userId.toString() };
+    return {
+      userId,
+      sellerId: null,
+      companyId: null,
+      productId: null,
+      ownerScopeId: userId.toString(),
+    };
   }
 
   private assertDocumentCountryCompatible(
@@ -410,7 +448,12 @@ export class DocumentsService {
   private async validateReplacementDocument(
     replacesId: bigint,
     documentTypeCode: string,
-    target: { userId: bigint | null; sellerId: bigint | null; companyId: bigint | null },
+    target: {
+      userId: bigint | null;
+      sellerId: bigint | null;
+      companyId: bigint | null;
+      productId: bigint | null;
+    },
   ): Promise<void> {
     const previous = await this.prisma.document.findUnique({ where: { id: replacesId } });
     if (!previous) {
@@ -425,7 +468,8 @@ export class DocumentsService {
       previous.documentTypeCode !== documentTypeCode ||
       previous.sellerId !== target.sellerId ||
       previous.companyId !== target.companyId ||
-      previous.userId !== target.userId
+      previous.userId !== target.userId ||
+      previous.productId !== target.productId
     ) {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
@@ -453,6 +497,8 @@ export class DocumentsService {
       await this.assertCanAccessSeller(doc.sellerId, actor);
     } else if (doc.companyId !== null) {
       await this.assertCanAccessCompany(doc.companyId, actor);
+    } else if (doc.productId !== null) {
+      await this.assertCanAccessProduct(doc.productId, actor);
     } else if (doc.userId !== null) {
       this.assertCanAccessUserDoc(doc.userId, actor);
     }
@@ -540,6 +586,41 @@ export class DocumentsService {
     }
   }
 
+  private async assertCanAccessProduct(
+    productId: bigint,
+    actor: AuthenticatedUser,
+  ): Promise<string | null> {
+    const product = await this.prisma.product.findUnique({
+      where: { id: productId },
+      select: {
+        id: true,
+        submittedBySellerId: true,
+        submittedBySeller: { select: { countryCode: true } },
+      },
+    });
+    if (!product) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+        message: 'Product not found',
+      });
+    }
+
+    if (this.isPlatformAdmin(actor)) {
+      return product.submittedBySeller?.countryCode ?? null;
+    }
+
+    if (!product.submittedBySellerId) {
+      throw new AppException({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: ErrorCode.FORBIDDEN,
+        message: 'You do not have permission to access this product’s documents',
+      });
+    }
+
+    return this.assertCanAccessSeller(product.submittedBySellerId, actor);
+  }
+
   async prepareOwnerCreationDocuments(
     ownerType: OwnerDocumentScope,
     files: Partial<Record<string, UploadedDocumentFile[]>> | undefined,
@@ -558,10 +639,12 @@ export class DocumentsService {
       return [];
     }
 
-    const prepared: PreparedOwnerDocument[] = entries.map((entry) => ({
-      documentTypeCode: entry.code,
-      validated: inspectUploadedDocument(entry.file, this.config.documentMaxFileBytes),
-    }));
+    const prepared: PreparedOwnerDocument[] = await Promise.all(
+      entries.map(async (entry) => ({
+        documentTypeCode: entry.code,
+        validated: await prepareUploadedDocument(entry.file, this.config.documentMaxFileBytes),
+      })),
+    );
 
     const docTypes = await this.prisma.documentType.findMany({
       where: {
@@ -648,6 +731,7 @@ export class DocumentsService {
       seller_id: doc.sellerId ? doc.sellerId.toString() : null,
       company_id: doc.companyId ? doc.companyId.toString() : null,
       user_id: doc.userId ? doc.userId.toString() : null,
+      product_id: doc.productId ? doc.productId.toString() : null,
       status: doc.status,
       reference_number: doc.referenceNumber,
       file_name: doc.fileName,

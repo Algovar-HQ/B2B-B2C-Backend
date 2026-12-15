@@ -65,8 +65,8 @@ function createCatalogPricingMock() {
       isActive: true,
     },
   ];
-  const units = [{ code: 'pcs', name: 'Piece', allowsFraction: false, isActive: true }];
-  const taxCategories = [{ id: 1n, code: 'standard', name: 'Standard Rate', isActive: true }];
+  const units = [{ code: 'pcs', name: 'Piece', allowsFraction: false }];
+  const taxCategories = [{ id: 1n, code: 'standard', name: 'Standard Rate' }];
   const exchangeRates: Array<Record<string, unknown>> = [];
   const listingVariants: Array<Record<string, unknown>> = [
     {
@@ -76,14 +76,11 @@ function createCatalogPricingMock() {
       retailPrice: '160.0000',
       compareAtPrice: '200.0000',
       wholesalePrice: '146.0000',
-      b2cMinOrderQty: '1.000',
-      b2cMaxOrderQty: null,
-      b2cOrderIncrement: '1.000',
-      b2bMinOrderQty: '1.000',
-      b2bMaxOrderQty: null,
-      b2bOrderIncrement: '1.000',
+      minOrderQty: '1.000',
+      maxOrderQty: null,
+      orderIncrement: '1.000',
       listing: {
-        status: 'active',
+        status: 'approved',
         visibility: 'public',
         sellsB2c: true,
         sellsB2b: true,

@@ -337,7 +337,7 @@ export function resolveVariantPrice(
 
   if (
     variant.sellerVerificationStatus !== 'approved' ||
-    variant.listingStatus !== 'active' ||
+    !['approved', 'active'].includes(variant.listingStatus) ||
     !variant.variantIsActive ||
     variant.listingVisibility === 'hidden'
   ) {

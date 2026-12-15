@@ -135,6 +135,7 @@ export class CompaniesController {
 
   @Patch(':id/verify')
   @Roles('super_admin', 'platform_admin')
+  @Permissions('company:write')
   @ApiOperation({ summary: 'Approve or reject company verification (platform admin only)' })
   @ApiBody({ type: VerifyCompanyDto })
   @ApiResponse({ status: 200, type: CompanyDto })

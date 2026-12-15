@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { UsersModule } from '../users/users.module';
@@ -12,7 +12,7 @@ import { MfaService } from './mfa.service';
 import { OtpService } from './otp.service';
 
 @Module({
-  imports: [JwtModule.register({}), UsersModule, NotificationsModule],
+  imports: [JwtModule.register({}), forwardRef(() => UsersModule), NotificationsModule],
   controllers: [AuthController],
   providers: [
     AuthService,

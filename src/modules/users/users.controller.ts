@@ -62,7 +62,7 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     @Optional() private readonly config?: AppConfigService,
-  ) { }
+  ) {}
 
   @Get('me')
   @ApiOperation({ summary: 'Get authenticated user profile' })
@@ -105,7 +105,9 @@ export class UsersController {
   @UseInterceptors(FileInterceptor('file'))
   @RateLimit({ limit: 15, windowSeconds: 60, keyPrefix: 'users:avatar:upload' })
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload or replace the authenticated user avatar image (JPEG/PNG/WebP)' })
+  @ApiOperation({
+    summary: 'Upload or replace the authenticated user avatar image (JPEG/PNG/WebP)',
+  })
   @ApiBody({ type: AvatarUploadDto })
   @ApiResponse({ status: 200, type: UserProfileDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
@@ -247,6 +249,38 @@ export class UsersController {
     @CurrentUser() admin: AuthenticatedUser,
   ): Promise<UserProfileDto> {
     return this.usersService.resetUserMfa(id, admin.id);
+  }
+
+  @Post(':id/send-verification-email')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('users:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send email verification code to an unverified user (admin only)' })
+  @ApiResponse({ status: 200, type: DeactivateAccountResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  sendVerificationEmail(
+    @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<{ message: string }> {
+    return this.usersService.sendVerificationEmail(id, admin.id);
+  }
+
+  @Post(':id/send-password-reset')
+  @Roles('super_admin', 'platform_admin')
+  @Permissions('users:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send password reset email to a user account (admin only)' })
+  @ApiResponse({ status: 200, type: DeactivateAccountResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  sendPasswordReset(
+    @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<{ message: string }> {
+    return this.usersService.sendPasswordResetEmail(id, admin.id);
   }
 
   private clearRefreshCookie(res: Response): void {

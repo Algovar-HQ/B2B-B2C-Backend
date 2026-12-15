@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import sharp from 'sharp';
 import request from 'supertest';
 import { type App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
@@ -81,6 +82,8 @@ function createDocumentsTestPrismaMock() {
         { permission: { code: 'seller:write' } },
         { permission: { code: 'company:read' } },
         { permission: { code: 'company:write' } },
+        { permission: { code: 'documents:read' } },
+        { permission: { code: 'documents:write' } },
       ],
     },
     {
@@ -108,6 +111,8 @@ function createDocumentsTestPrismaMock() {
       rolePermissions: [
         { permission: { code: 'company:read' } },
         { permission: { code: 'company:write' } },
+        { permission: { code: 'documents:read' } },
+        { permission: { code: 'documents:write' } },
       ],
     },
   ];
@@ -598,7 +603,14 @@ function createDocumentsTestPrismaMock() {
         createdAt: now,
         updatedAt: now,
         roles: ['platform_admin'],
-        permissions: ['seller:read', 'seller:write', 'company:read', 'company:write'],
+        permissions: [
+          'seller:read',
+          'seller:write',
+          'company:read',
+          'company:write',
+          'documents:read',
+          'documents:write',
+        ],
       });
     },
   };
@@ -730,6 +742,9 @@ describe('Documents & Private Storage (e2e)', () => {
         legal_name: 'Dhaka Trade Ltd',
         store_name: 'Dhaka Trade',
         store_slug: 'dhaka-trade',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(201);
     const sellerId = storeRes.body.id as string;
@@ -812,9 +827,11 @@ describe('Documents & Private Storage (e2e)', () => {
     );
 
     // 8. Buyer uploads company PNG image
-    const pngPayload = Buffer.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-    ]);
+    const pngPayload = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 0, g: 120, b: 255, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
     const companyDocRes = await request(app!.getHttpServer())
       .post('/api/v1/documents')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -928,6 +945,9 @@ describe('Documents & Private Storage (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .field('legal_name', 'One Call Ltd')
       .field('store_name', 'One Call Store')
+      .field('country_code', 'BD')
+      .field('default_currency_code', 'BDT')
+      .field('b2b_min_order_currency_code', 'BDT')
       .field('terms_accepted', 'true')
       .attach('trade_license', Buffer.from('<html/>'), {
         filename: 'spoof.pdf',
@@ -937,15 +957,26 @@ describe('Documents & Private Storage (e2e)', () => {
 
     // 2. Valid multipart request omits store_slug (auto-generated) and stores 3 KYC files atomically
     const pdfBytes = Buffer.from('%PDF-1.4\nsingle-call-license\n');
-    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+    const jpgBytes = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: { r: 220, g: 40, b: 40 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const pngBytes = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 40, g: 200, b: 40, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
 
     const storeRes = await request(app!.getHttpServer())
       .post('/api/v1/sellers')
       .set('Authorization', `Bearer ${token}`)
       .field('legal_name', 'One Call Ltd')
       .field('store_name', 'One Call Store')
+      .field('country_code', 'BD')
+      .field('default_currency_code', 'BDT')
       .field('b2b_min_order_value', '1500.00')
+      .field('b2b_min_order_currency_code', 'BDT')
       .field('terms_accepted', 'true')
       .attach('trade_license', pdfBytes, {
         filename: 'trade-license.pdf',
@@ -1027,7 +1058,16 @@ describe('Documents & Private Storage (e2e)', () => {
 
     // 2. Valid multipart request creates company + stores 2 KYB files atomically
     const coPdfBytes = Buffer.from('%PDF-1.4\ncompany-license\n');
-    const exemptionPngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x02]);
+    const exemptionPngBytes = await sharp({
+      create: {
+        width: 8,
+        height: 8,
+        channels: 4,
+        background: { r: 100, g: 100, b: 200, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
 
     const companyRes = await request(app!.getHttpServer())
       .post('/api/v1/companies')

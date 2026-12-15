@@ -52,6 +52,9 @@ import {
   type CreateSellerPolicyInput,
   createSellerPolicySchema,
   createSellerSchema,
+  CreateSellerTaxRegistrationDto,
+  type CreateSellerTaxRegistrationInput,
+  createSellerTaxRegistrationSchema,
   type ListSellersQuery,
   listSellersQuerySchema,
   OnboardSellerInvitationDto,
@@ -68,6 +71,7 @@ import {
   SellerMemberDto,
   SellerPayoutMethodDto,
   SellerPolicyDto,
+  SellerTaxRegistrationDto,
   SellerVerificationDto,
   SellerWithMembershipDto,
   UpdateSellerDto,
@@ -75,7 +79,13 @@ import {
   UpdateSellerMemberDto,
   type UpdateSellerMemberInput,
   updateSellerMemberSchema,
+  UpdateSellerPayoutMethodDto,
+  type UpdateSellerPayoutMethodInput,
+  updateSellerPayoutMethodSchema,
   updateSellerSchema,
+  UpdateSellerTaxRegistrationDto,
+  type UpdateSellerTaxRegistrationInput,
+  updateSellerTaxRegistrationSchema,
   VerifySellerDto,
   type VerifySellerInput,
   verifySellerSchema,
@@ -253,6 +263,7 @@ export class SellersController {
 
   @Patch(':id/verify')
   @Roles('super_admin', 'platform_admin')
+  @Permissions('seller:write')
   @ApiOperation({ summary: 'Approve or reject seller store KYC verification (platform admin)' })
   @ApiBody({ type: VerifySellerDto })
   @ApiResponse({ status: 200, type: SellerDto })
@@ -376,6 +387,55 @@ export class SellersController {
     return this.sellersService.addPayoutMethod(id, user.id, body);
   }
 
+  @Patch(':id/payout-methods/:methodId')
+  @UseGuards(SellerMemberGuard)
+  @SellerRoles('seller_owner')
+  @ApiOperation({ summary: 'Update a seller payout method (seller_owner)' })
+  @ApiBody({ type: UpdateSellerPayoutMethodDto })
+  @ApiResponse({ status: 200, type: SellerPayoutMethodDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  updatePayoutMethod(
+    @Param('id') id: string,
+    @Param('methodId') methodId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(updateSellerPayoutMethodSchema))
+    body: UpdateSellerPayoutMethodInput,
+  ): Promise<SellerPayoutMethodDto> {
+    return this.sellersService.updatePayoutMethod(id, methodId, user.id, body);
+  }
+
+  @Post(':id/payout-methods/:methodId/default')
+  @UseGuards(SellerMemberGuard)
+  @SellerRoles('seller_owner')
+  @ApiOperation({ summary: 'Set default seller payout method (seller_owner)' })
+  @ApiResponse({ status: 201, type: SellerPayoutMethodDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  setDefaultPayoutMethod(
+    @Param('id') id: string,
+    @Param('methodId') methodId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<SellerPayoutMethodDto> {
+    return this.sellersService.setDefaultPayoutMethod(id, methodId, user.id);
+  }
+
+  @Delete(':id/payout-methods/:methodId')
+  @UseGuards(SellerMemberGuard)
+  @SellerRoles('seller_owner')
+  @ApiOperation({ summary: 'Delete a seller payout method (seller_owner)' })
+  @ApiResponse({ status: 200, type: SellerActionResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  deletePayoutMethod(
+    @Param('id') id: string,
+    @Param('methodId') methodId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<SellerActionResponseDto> {
+    return this.sellersService.deletePayoutMethod(id, methodId, user.id);
+  }
+
   @Get(':id/policies')
   @UseGuards(SellerMemberGuard)
   @AllowPlatformAdminSeller()
@@ -400,5 +460,68 @@ export class SellersController {
     @Body(new ZodValidationPipe(createSellerPolicySchema)) body: CreateSellerPolicyInput,
   ): Promise<SellerPolicyDto> {
     return this.sellersService.createPolicy(id, user.id, body);
+  }
+
+  @Get(':id/tax-registrations')
+  @UseGuards(SellerMemberGuard)
+  @AllowPlatformAdminSeller()
+  @ApiOperation({ summary: 'List seller country tax registrations' })
+  @ApiResponse({ status: 200, type: [SellerTaxRegistrationDto] })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  listTaxRegistrations(@Param('id') id: string): Promise<SellerTaxRegistrationDto[]> {
+    return this.sellersService.listTaxRegistrations(id);
+  }
+
+  @Post(':id/tax-registrations')
+  @UseGuards(SellerMemberGuard)
+  @SellerRoles('seller_owner')
+  @ApiOperation({ summary: 'Add a seller country tax registration (seller_owner)' })
+  @ApiBody({ type: CreateSellerTaxRegistrationDto })
+  @ApiResponse({ status: 201, type: SellerTaxRegistrationDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  createTaxRegistration(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createSellerTaxRegistrationSchema))
+    body: CreateSellerTaxRegistrationInput,
+  ): Promise<SellerTaxRegistrationDto> {
+    return this.sellersService.createTaxRegistration(id, user.id, body);
+  }
+
+  @Patch(':id/tax-registrations/:registrationId')
+  @UseGuards(SellerMemberGuard)
+  @SellerRoles('seller_owner')
+  @ApiOperation({ summary: 'Update a seller country tax registration (seller_owner)' })
+  @ApiBody({ type: UpdateSellerTaxRegistrationDto })
+  @ApiResponse({ status: 200, type: SellerTaxRegistrationDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  updateTaxRegistration(
+    @Param('id') id: string,
+    @Param('registrationId') registrationId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(updateSellerTaxRegistrationSchema))
+    body: UpdateSellerTaxRegistrationInput,
+  ): Promise<SellerTaxRegistrationDto> {
+    return this.sellersService.updateTaxRegistration(id, registrationId, user.id, body);
+  }
+
+  @Delete(':id/tax-registrations/:registrationId')
+  @UseGuards(SellerMemberGuard)
+  @SellerRoles('seller_owner')
+  @ApiOperation({ summary: 'Delete a seller country tax registration (seller_owner)' })
+  @ApiResponse({ status: 200, type: SellerActionResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  deleteTaxRegistration(
+    @Param('id') id: string,
+    @Param('registrationId') registrationId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<SellerActionResponseDto> {
+    return this.sellersService.deleteTaxRegistration(id, registrationId, user.id);
   }
 }

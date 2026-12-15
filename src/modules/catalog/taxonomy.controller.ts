@@ -234,7 +234,7 @@ export class TaxonomyController {
   @ApiOperation({ summary: 'List supported units of measure' })
   @ApiResponse({ status: 200, type: [UnitDto] })
   listUnits(): Promise<UnitDto[]> {
-    return this.taxonomyService.listUnits(false);
+    return this.taxonomyService.listUnits();
   }
 
   @Post('units')
@@ -258,7 +258,7 @@ export class TaxonomyController {
   @ApiOperation({ summary: 'List supported tax categories' })
   @ApiResponse({ status: 200, type: [TaxCategoryDto] })
   listTaxCategories(): Promise<TaxCategoryDto[]> {
-    return this.taxonomyService.listTaxCategories(false);
+    return this.taxonomyService.listTaxCategories();
   }
 
   @Post('tax-categories')

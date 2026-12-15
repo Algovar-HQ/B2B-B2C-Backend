@@ -543,9 +543,8 @@ export class TaxonomyService {
     };
   }
 
-  async listUnits(includeInactive = false): Promise<UnitDto[]> {
+  async listUnits(): Promise<UnitDto[]> {
     const rows = await this.prisma.unit.findMany({
-      where: includeInactive ? undefined : { isActive: true },
       orderBy: { code: 'asc' },
     });
     return rows.map((u) => this.toUnitDto(u));
@@ -561,7 +560,6 @@ export class TaxonomyService {
           code: input.code,
           name: input.name,
           allowsFraction: input.allows_fraction,
-          isActive: input.is_active,
         },
       });
     } catch (error) {
@@ -585,9 +583,8 @@ export class TaxonomyService {
     return this.toUnitDto(created);
   }
 
-  async listTaxCategories(includeInactive = false): Promise<TaxCategoryDto[]> {
+  async listTaxCategories(): Promise<TaxCategoryDto[]> {
     const rows = await this.prisma.taxCategory.findMany({
-      where: includeInactive ? undefined : { isActive: true },
       orderBy: { code: 'asc' },
     });
     return rows.map((tc) => this.toTaxCategoryDto(tc));
@@ -605,7 +602,6 @@ export class TaxonomyService {
         data: {
           code: input.code,
           name: input.name,
-          isActive: input.is_active,
         },
       });
     } catch (error) {
@@ -737,7 +733,7 @@ export class TaxonomyService {
       code: unit.code,
       name: unit.name,
       allows_fraction: unit.allowsFraction,
-      is_active: unit.isActive,
+      is_active: true,
     };
   }
 
@@ -746,7 +742,7 @@ export class TaxonomyService {
       id: tc.id.toString(),
       code: tc.code,
       name: tc.name,
-      is_active: tc.isActive,
+      is_active: true,
     };
   }
 }

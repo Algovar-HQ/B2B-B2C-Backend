@@ -1,9 +1,13 @@
 import { HttpStatus } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
+import sharp from 'sharp';
 import { AppException } from '../../../common/errors/app.exception';
 import { ErrorCode } from '../../../common/errors/error-codes';
 import { type UploadedDocumentFile } from '../dto/document.dto';
+
+export const GLOBAL_IMAGE_MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const AVATAR_MAX_FILE_BYTES = GLOBAL_IMAGE_MAX_FILE_BYTES;
 
 export interface ValidatedDocumentFile {
   fileName: string;
@@ -56,8 +60,6 @@ export function sanitizeOriginalFileName(rawName: string | undefined, fallbackEx
   return base.slice(0, 180);
 }
 
-export const AVATAR_MAX_FILE_BYTES = 2 * 1024 * 1024;
-
 export interface ValidatedImageFile {
   fileName: string;
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
@@ -65,6 +67,19 @@ export interface ValidatedImageFile {
   sizeBytes: number;
   checksumSha256: string;
   buffer: Buffer;
+}
+
+export interface ImageCompressionOptions {
+  maxWidth?: number;
+  maxHeight?: number;
+  quality?: number;
+  maxBytes?: number;
+}
+
+function replaceExtensionWithWebp(fileName: string): string {
+  const parsed = path.parse(fileName);
+  const baseName = parsed.name || 'image';
+  return `${baseName}.webp`.slice(0, 180);
 }
 
 function inspectUploadedBinary(
@@ -101,6 +116,17 @@ function inspectUploadedBinary(
     });
   }
 
+  if (
+    detected.mimeType !== 'application/pdf' &&
+    file.buffer.byteLength > GLOBAL_IMAGE_MAX_FILE_BYTES
+  ) {
+    throw new AppException({
+      statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
+      code: ErrorCode.BAD_REQUEST,
+      message: `Image exceeds maximum allowed size of ${GLOBAL_IMAGE_MAX_FILE_BYTES} bytes`,
+    });
+  }
+
   const checksumSha256 = createHash('sha256').update(file.buffer).digest('hex');
 
   return {
@@ -126,11 +152,85 @@ export function inspectUploadedDocument(
 
 export function inspectUploadedImage(
   file: UploadedDocumentFile | undefined,
-  maxBytes: number = AVATAR_MAX_FILE_BYTES,
+  maxBytes: number = GLOBAL_IMAGE_MAX_FILE_BYTES,
 ): ValidatedImageFile {
-  return inspectUploadedBinary(file, maxBytes, {
+  const effectiveMax = Math.min(maxBytes, GLOBAL_IMAGE_MAX_FILE_BYTES);
+  return inspectUploadedBinary(file, effectiveMax, {
     label: 'Image',
     allowPdf: false,
     errorMessage: 'Unsupported or invalid image content. Allowed formats: JPEG, PNG, WebP',
   }) as ValidatedImageFile;
+}
+
+export async function compressImageToWebp(
+  validated: Pick<ValidatedImageFile, 'fileName' | 'buffer'>,
+  options: ImageCompressionOptions = {},
+): Promise<ValidatedImageFile> {
+  const maxWidth = options.maxWidth ?? 1920;
+  const maxHeight = options.maxHeight ?? 1920;
+  const quality = options.quality ?? 82;
+  const maxBytes = Math.min(
+    options.maxBytes ?? GLOBAL_IMAGE_MAX_FILE_BYTES,
+    GLOBAL_IMAGE_MAX_FILE_BYTES,
+  );
+
+  let compressedBuffer: Buffer;
+  try {
+    compressedBuffer = await sharp(validated.buffer)
+      .rotate()
+      .resize({
+        width: maxWidth,
+        height: maxHeight,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({ quality, effort: 4 })
+      .toBuffer();
+  } catch {
+    throw new AppException({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: ErrorCode.BAD_REQUEST,
+      message: 'Invalid or corrupted image file',
+    });
+  }
+
+  if (compressedBuffer.byteLength > maxBytes) {
+    throw new AppException({
+      statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
+      code: ErrorCode.BAD_REQUEST,
+      message: `Image exceeds maximum allowed size of ${maxBytes} bytes`,
+    });
+  }
+
+  const checksumSha256 = createHash('sha256').update(compressedBuffer).digest('hex');
+
+  return {
+    fileName: replaceExtensionWithWebp(validated.fileName),
+    mimeType: 'image/webp',
+    extension: '.webp',
+    sizeBytes: compressedBuffer.byteLength,
+    checksumSha256,
+    buffer: compressedBuffer,
+  };
+}
+
+export async function prepareUploadedImage(
+  file: UploadedDocumentFile | undefined,
+  maxBytes: number = GLOBAL_IMAGE_MAX_FILE_BYTES,
+  options: ImageCompressionOptions = {},
+): Promise<ValidatedImageFile> {
+  const validated = inspectUploadedImage(file, maxBytes);
+  return compressImageToWebp(validated, { ...options, maxBytes });
+}
+
+export async function prepareUploadedDocument(
+  file: UploadedDocumentFile | undefined,
+  maxDocumentBytes: number,
+  imageOptions: ImageCompressionOptions = {},
+): Promise<ValidatedDocumentFile> {
+  const validated = inspectUploadedDocument(file, maxDocumentBytes);
+  if (validated.mimeType === 'application/pdf') {
+    return validated;
+  }
+  return compressImageToWebp(validated, imageOptions);
 }

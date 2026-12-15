@@ -53,7 +53,7 @@ const storefrontProductInclude = {
         where: {
           isActive: true,
           listing: {
-            status: 'active',
+            status: { in: ['approved', 'active'] },
             visibility: { not: 'hidden' },
             seller: { verificationStatus: 'approved' },
           },
@@ -104,7 +104,7 @@ export class StorefrontCatalogService {
     }
 
     const activeListingFilter: Prisma.ListingWhereInput = {
-      status: 'active',
+      status: { in: ['approved', 'active'] },
       visibility: { not: 'hidden' },
       seller: {
         verificationStatus: 'approved',
@@ -156,8 +156,7 @@ export class StorefrontCatalogService {
       for (const variant of product.variants) {
         for (const lv of variant.listingVariants) {
           if (fixedSellerId && lv.sellerId !== fixedSellerId) continue;
-          const minQty =
-            query.channel === 'b2b' ? lv.b2bMinOrderQty.toString() : lv.b2cMinOrderQty.toString();
+          const minQty = lv.minOrderQty.toString();
           allLvIds.push({ listing_variant_id: lv.id.toString(), quantity: minQty });
         }
       }
@@ -257,8 +256,7 @@ export class StorefrontCatalogService {
     const resolveRequests: Array<{ listing_variant_id: string; quantity: string }> = [];
     for (const variant of product.variants) {
       for (const lv of variant.listingVariants) {
-        const minQty =
-          query.channel === 'b2b' ? lv.b2bMinOrderQty.toString() : lv.b2cMinOrderQty.toString();
+        const minQty = lv.minOrderQty.toString();
         resolveRequests.push({ listing_variant_id: lv.id.toString(), quantity: minQty });
       }
     }

@@ -6,6 +6,7 @@ import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { RequestLoggingInterceptor } from './common/interceptors/request-logging.interceptor';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { DatabaseModule } from './database/database.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard';
@@ -15,7 +16,6 @@ import { CatalogModule } from './modules/catalog/catalog.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { HealthModule } from './modules/health/health.module';
-import { ListingsModule } from './modules/listings/listings.module';
 import { PlatformStaffModule } from './modules/platform-staff/platform-staff.module';
 import { PricingModule } from './modules/pricing/pricing.module';
 import { SellersModule } from './modules/sellers/sellers.module';
@@ -35,9 +35,9 @@ import { RedisModule } from './redis/redis.module';
     SellersModule,
     DocumentsModule,
     PlatformStaffModule,
+    AdminModule,
     CatalogModule,
     PricingModule,
-    ListingsModule,
   ],
   providers: [
     {

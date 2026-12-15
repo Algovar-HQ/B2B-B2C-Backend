@@ -6,8 +6,27 @@ import {
   type PaginationMeta,
   paginationQueryFields,
 } from '../../../common/validation/query.schema';
-import { ProductMediaDto } from '../../listings/dto/listing.dto';
 import { ResolvedVariantPriceDto } from '../../pricing/dto/pricing.dto';
+
+export class ProductMediaDto {
+  @ApiProperty({ example: '1' })
+  id!: string;
+
+  @ApiPropertyOptional({ nullable: true, example: '10' })
+  variant_id!: string | null;
+
+  @ApiProperty({ example: 'image' })
+  media_type!: string;
+
+  @ApiProperty({ example: '/api/v1/catalog/media/1/image.webp' })
+  url!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  alt_text!: string | null;
+
+  @ApiProperty({ example: 0 })
+  sort_order!: number;
+}
 
 export const listCatalogProductsQuerySchema = z.object({
   ...paginationQueryFields,

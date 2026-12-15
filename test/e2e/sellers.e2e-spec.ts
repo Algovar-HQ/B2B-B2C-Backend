@@ -92,6 +92,8 @@ function createSellerTestPrismaMock() {
   const invitations: Array<Record<string, unknown>> = [];
   const payoutMethods: Array<Record<string, unknown>> = [];
   const policies: Array<Record<string, unknown>> = [];
+  const taxRegistrations: Array<Record<string, unknown>> = [];
+  let taxRegSeq = 1n;
 
   const buildUserWithAccess = (u: MockUser) => ({
     ...u,
@@ -316,6 +318,25 @@ function createSellerTestPrismaMock() {
           return Promise.resolve(found ?? null);
         },
       ),
+      findFirst: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            countryCode?: string;
+            taxId?: string | null;
+            id?: { not?: bigint };
+          };
+        }) => {
+          const found = sellers.find(
+            (s) =>
+              (where.countryCode === undefined || s.countryCode === where.countryCode) &&
+              (where.taxId === undefined || s.taxId === where.taxId) &&
+              (where.id?.not === undefined || s.id !== where.id.not),
+          );
+          return Promise.resolve(found ?? null);
+        },
+      ),
       create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         const now = new Date();
         const created = {
@@ -511,17 +532,30 @@ function createSellerTestPrismaMock() {
       findMany: jest.fn(({ where }: { where: { sellerId: bigint } }) =>
         Promise.resolve(payoutMethods.filter((p) => p.sellerId === where.sellerId)),
       ),
+      findFirst: jest.fn(({ where }: { where: { id?: bigint; sellerId?: bigint } }) =>
+        Promise.resolve(
+          payoutMethods.find(
+            (p) =>
+              (where.id === undefined || p.id === where.id) &&
+              (where.sellerId === undefined || p.sellerId === where.sellerId),
+          ) ?? null,
+        ),
+      ),
       updateMany: jest.fn(
         ({
           where,
           data,
         }: {
-          where: { sellerId: bigint; isDefault: boolean };
+          where: { sellerId: bigint; isDefault: boolean; id?: { not?: bigint } };
           data: Record<string, unknown>;
         }) => {
           let count = 0;
           for (const item of payoutMethods) {
-            if (item.sellerId === where.sellerId && item.isDefault === where.isDefault) {
+            if (
+              item.sellerId === where.sellerId &&
+              item.isDefault === where.isDefault &&
+              (where.id?.not === undefined || item.id !== where.id.not)
+            ) {
               Object.assign(item, data);
               count++;
             }
@@ -529,6 +563,20 @@ function createSellerTestPrismaMock() {
           return Promise.resolve({ count });
         },
       ),
+      update: jest.fn(
+        ({ where, data }: { where: { id: bigint }; data: Record<string, unknown> }) => {
+          const item = payoutMethods.find((p) => p.id === where.id);
+          if (!item) throw new Error('Payout method not found');
+          Object.assign(item, data, { updatedAt: new Date() });
+          return Promise.resolve(item);
+        },
+      ),
+      delete: jest.fn(({ where }: { where: { id: bigint } }) => {
+        const idx = payoutMethods.findIndex((p) => p.id === where.id);
+        if (idx === -1) throw new Error('Payout method not found');
+        const [removed] = payoutMethods.splice(idx, 1);
+        return Promise.resolve(removed);
+      }),
       create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         const now = new Date();
         const created = {
@@ -541,6 +589,98 @@ function createSellerTestPrismaMock() {
         };
         payoutMethods.push(created);
         return Promise.resolve(created);
+      }),
+    },
+    taxRegistration: {
+      findMany: jest.fn(({ where }: { where: { sellerId?: bigint } }) =>
+        Promise.resolve(
+          taxRegistrations.filter(
+            (r) => where.sellerId === undefined || r.sellerId === where.sellerId,
+          ),
+        ),
+      ),
+      findFirst: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            id?: bigint | { not?: bigint };
+            sellerId?: bigint;
+            countryCode?: string;
+            taxType?: string;
+            taxId?: string;
+          };
+        }) => {
+          const found = taxRegistrations.find((r) => {
+            if (typeof where.id === 'bigint' && r.id !== where.id) return false;
+            if (
+              typeof where.id === 'object' &&
+              where.id?.not !== undefined &&
+              r.id === where.id.not
+            ) {
+              return false;
+            }
+            if (where.sellerId !== undefined && r.sellerId !== where.sellerId) return false;
+            if (where.countryCode !== undefined && r.countryCode !== where.countryCode)
+              return false;
+            if (where.taxType !== undefined && r.taxType !== where.taxType) return false;
+            if (where.taxId !== undefined && r.taxId !== where.taxId) return false;
+            return true;
+          });
+          return Promise.resolve(found ?? null);
+        },
+      ),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { sellerId?: bigint; isPrimary?: boolean; id?: { not?: bigint } };
+          data: Record<string, unknown>;
+        }) => {
+          let count = 0;
+          for (const item of taxRegistrations) {
+            if (
+              (where.sellerId === undefined || item.sellerId === where.sellerId) &&
+              (where.isPrimary === undefined || item.isPrimary === where.isPrimary) &&
+              (where.id?.not === undefined || item.id !== where.id.not)
+            ) {
+              Object.assign(item, data);
+              count++;
+            }
+          }
+          return Promise.resolve({ count });
+        },
+      ),
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        const now = new Date();
+        const created = {
+          id: taxRegSeq++,
+          status: 'pending',
+          rejectionReason: null,
+          verifiedAt: null,
+          verifiedByUserId: null,
+          expiresOn: null,
+          ...data,
+          createdAt: now,
+          updatedAt: now,
+        };
+        taxRegistrations.push(created);
+        return Promise.resolve(created);
+      }),
+      update: jest.fn(
+        ({ where, data }: { where: { id: bigint }; data: Record<string, unknown> }) => {
+          const item = taxRegistrations.find((r) => r.id === where.id);
+          if (!item) throw new Error('Tax registration not found');
+          Object.assign(item, data, { updatedAt: new Date() });
+          return Promise.resolve(item);
+        },
+      ),
+      delete: jest.fn(({ where }: { where: { id: bigint } }) => {
+        const idx = taxRegistrations.findIndex((r) => r.id === where.id);
+        if (idx === -1) throw new Error('Tax registration not found');
+        const [removed] = taxRegistrations.splice(idx, 1);
+        return Promise.resolve(removed);
       }),
     },
     sellerPolicy: {
@@ -753,6 +893,9 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Blocked Store',
         store_name: 'Blocked Store',
         store_slug: 'blocked-store',
+        country_code: 'US',
+        default_currency_code: 'USD',
+        b2b_min_order_currency_code: 'USD',
       })
       .expect(403);
 
@@ -785,6 +928,16 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
     expect(sellerReg.body.user.email_verified_at).toBeTruthy();
     const ownerToken = sellerReg.body.tokens.access_token as string;
 
+    // 3b. Missing explicit country_code / currencies is rejected (400)
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        legal_name: 'Missing Locale Store',
+        store_name: 'Missing Locale Store',
+      })
+      .expect(400);
+
     const storeRes = await request(app!.getHttpServer())
       .post('/api/v1/sellers')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -792,7 +945,11 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Dhaka Supply Ltd',
         store_name: 'Dhaka Supply',
         store_slug: 'dhaka-supply',
+        tax_id: 'TAX-SHARED-001',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
         b2b_min_order_value: '2500.00',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(201);
 
@@ -808,6 +965,9 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Second Store Ltd',
         store_name: 'Second Store',
         store_slug: 'second-store',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(409);
 
@@ -862,6 +1022,9 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
         legal_name: 'Manager Own Store',
         store_name: 'Manager Own Store',
         store_slug: 'manager-own-store',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
       })
       .expect(409);
 
@@ -1030,6 +1193,144 @@ describe('Seller Auth & Store Onboarding (e2e)', () => {
       })
       .expect(409);
 
+    // 10. Country-scoped tax_id uniqueness (uq_sellers_country_tax_id)
+    await request(app!.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'intl.seller@example.com',
+        password: 'Password123!',
+        full_name: 'Intl Seller',
+        account_type: 'seller',
+      })
+      .expect(201);
+
+    const intlReg = await request(app!.getHttpServer())
+      .post('/api/v1/auth/register/verify')
+      .send({
+        email: 'intl.seller@example.com',
+        code: dispatchedEmailOtps.get('intl.seller@example.com'),
+      })
+      .expect(201);
+    const intlToken = intlReg.body.tokens.access_token as string;
+
+    // Duplicate (country_code='BD', tax_id='TAX-SHARED-001') -> 409 Conflict
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${intlToken}`)
+      .send({
+        legal_name: 'Duplicate Tax BD Ltd',
+        store_name: 'Duplicate Tax BD',
+        tax_id: 'TAX-SHARED-001',
+        country_code: 'BD',
+        default_currency_code: 'BDT',
+        b2b_min_order_currency_code: 'BDT',
+      })
+      .expect(409);
+
+    // Same tax_id in a different country ('US') -> 201 Created
+    await request(app!.getHttpServer())
+      .post('/api/v1/sellers')
+      .set('Authorization', `Bearer ${intlToken}`)
+      .send({
+        legal_name: 'US Tax Store LLC',
+        store_name: 'US Tax Store',
+        tax_id: 'TAX-SHARED-001',
+        country_code: 'US',
+        default_currency_code: 'USD',
+        b2b_min_order_currency_code: 'USD',
+      })
+      .expect(201);
+
+    // 11. Step 2: Payout method update / set-default / delete + explicit currency
+    await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/payout-methods`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        type: 'bank',
+        provider_name: 'Missing Currency Bank',
+        account_holder_name: 'Dhaka Supply Ltd',
+        account_number: '1111222233334444',
+      })
+      .expect(400);
+
+    const secondPayoutRes = await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/payout-methods`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        type: 'bank',
+        provider_name: 'Wise Business',
+        account_holder_name: 'Dhaka Supply Ltd',
+        account_number: '9999888877776666',
+        account_currency_code: 'USD',
+        bank_country_code: 'US',
+        is_default: false,
+      })
+      .expect(201);
+    const secondPayoutId = secondPayoutRes.body.id as string;
+
+    const updatedPayoutRes = await request(app!.getHttpServer())
+      .patch(`/api/v1/sellers/${storeId}/payout-methods/${secondPayoutId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ provider_name: 'Wise USD Business' })
+      .expect(200);
+    expect(updatedPayoutRes.body.provider_name).toBe('Wise USD Business');
+
+    const defaultPayoutRes = await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/payout-methods/${secondPayoutId}/default`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(201);
+    expect(defaultPayoutRes.body.is_default).toBe(true);
+
+    await request(app!.getHttpServer())
+      .delete(`/api/v1/sellers/${storeId}/payout-methods/${secondPayoutId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    // 12. Step 2: Seller country tax registrations CRUD
+    const taxCreateRes = await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/tax-registrations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        country_code: 'DE',
+        tax_type: 'VAT',
+        tax_id: 'DE123456789',
+        is_primary: true,
+        expires_on: '2028-12-31',
+      })
+      .expect(201);
+    expect(taxCreateRes.body.country_code).toBe('DE');
+    expect(taxCreateRes.body.is_primary).toBe(true);
+    const taxId1 = taxCreateRes.body.id as string;
+
+    // Duplicate (country_code, tax_type, tax_id) -> 409 Conflict
+    await request(app!.getHttpServer())
+      .post(`/api/v1/sellers/${storeId}/tax-registrations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        country_code: 'DE',
+        tax_type: 'VAT',
+        tax_id: 'DE123456789',
+      })
+      .expect(409);
+
+    const taxListRes = await request(app!.getHttpServer())
+      .get(`/api/v1/sellers/${storeId}/tax-registrations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(taxListRes.body.length).toBe(1);
+
+    const taxPatchRes = await request(app!.getHttpServer())
+      .patch(`/api/v1/sellers/${storeId}/tax-registrations/${taxId1}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ tax_id: 'DE987654321' })
+      .expect(200);
+    expect(taxPatchRes.body.tax_id).toBe('DE987654321');
+    expect(taxPatchRes.body.status).toBe('pending');
+
+    await request(app!.getHttpServer())
+      .delete(`/api/v1/sellers/${storeId}/tax-registrations/${taxId1}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
     // Admin lists seller stores with RBAC enforcement and filters
     await request(app!.getHttpServer()).get('/api/v1/sellers').expect(401);
 
